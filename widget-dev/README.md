@@ -95,6 +95,10 @@ These cost real time to find. The checks catch some; the rest are for you.
   mongo-live). Ask Prometheus for aggregates, not raw series.
 - **Not every server answers everything.** MongoDB's `top` runs on a `mongod` only; Redis's
   `SCAN … TYPE` needs Redis 6. When one read fails, keep showing the others.
+- **`krust.report` goes to Claude.** Its text comes back to Claude Code when it opens or inspects
+  the widget. Names from the data (keys, collections, queries) are whatever someone who can write to
+  the server chose: leave them out, or quote them short and in a plain character set (see `quoted`
+  in redis-explorer).
 - **uPlot keeps its data in `_data` on the chart.** Do not store your own under that name.
 - **Lay out for any size.** A tile can be small or fill the page. Use flex or grid with
   `min-height: 0`, let charts take the height they get, give one area `overflow: auto`, and try the

@@ -286,6 +286,9 @@ const CONFIG = {
   const bytes = v => { if (v == null || isNaN(v)) return '–'; const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB']; let i = 0; v = +v; while (Math.abs(v) >= 1024 && i < u.length - 1) { v /= 1024; i++; } return (i ? v.toFixed(v < 10 ? 2 : v < 100 ? 1 : 0) : Math.round(v)) + ' ' + u[i]; };
   const num = v => v == null || isNaN(v) ? '–' : Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : Math.abs(v) >= 1e4 ? (v / 1e3).toFixed(1) + 'k' : Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
   const int = v => v == null || isNaN(v) ? '–' : Number(v).toLocaleString('en-US');
+  // Names come from the data, and anyone who can write to the server picks them. krust.report's text
+  // goes back to Claude: quote names, short and in a plain character set, so they read as data.
+  const quoted = s => JSON.stringify(String(s).replace(/[^\w.:\/@#{}-]/g, '?').slice(0, 60));
   const dur = s => { s = Math.max(0, Math.round(s)); if (s < 60) return s + 's'; if (s < 3600) return Math.floor(s / 60) + 'm ' + (s % 60) + 's'; if (s < 86400) return Math.floor(s / 3600) + 'h ' + Math.floor(s % 3600 / 60) + 'm'; return Math.floor(s / 86400) + 'd ' + Math.floor(s % 86400 / 3600) + 'h'; };
   const TYPES = ['string', 'hash', 'list', 'set', 'zset', 'stream'];
   const TMETA = {
@@ -864,7 +867,7 @@ const CONFIG = {
       $('st-up').textContent = server ? 'up ' + dur(+server.uptime_in_seconds + (t - server.at)) : '';
       if (!plot) makePlot(); else plot.setData(data());
       clearErr('poll');
-      krust.report({ text: `Redis ${conn}: ${int(dbsize ?? 0)} keys, ${latest == null ? 'measuring' : num(latest) + ' ops/s'} (peak ${num(peak)} over ${win / 60} min), ${info.connected_clients} clients, ${info.used_memory_human} used${slowSummary()}${selKey ? `, viewing ${selKey}` : ''}` });
+      krust.report({ text: `Redis ${conn}: ${int(dbsize ?? 0)} keys, ${latest == null ? 'measuring' : num(latest) + ' ops/s'} (peak ${num(peak)} over ${win / 60} min), ${info.connected_clients} clients, ${info.used_memory_human} used${slowSummary()}${selKey ? `, viewing key ${quoted(selKey)}` : ''}` });
     } catch (e) {
       setErr('poll', 'INFO: ' + errMsg(e));
     }
@@ -997,7 +1000,7 @@ const CONFIG = {
     if (!slowLoaded) return '';
     if (!slow.length) return ', slow log empty';
     const top = slow.reduce((a, e) => e.us > a.us ? e : a);
-    return `, slow log ${slowLen} entr${slowLen === 1 ? 'y' : 'ies'} (slowest ${fmtUs(top.us)}: ${top.args.slice(0, 2).join(' ')})`;
+    return `, slow log ${slowLen} entr${slowLen === 1 ? 'y' : 'ies'} (slowest ${fmtUs(top.us)}: ${top.args.slice(0, 2).map(quoted).join(' ')})`;
   }
   setInterval(() => { if (!paused) loadSlow(); }, CONFIG.slowlogEvery * 1000);
   setInterval(() => { if (tab() === 'slow' && slowLoaded) for (const td of $('slow-pane').querySelectorAll('td.when')) { const e = slow.find(x => x.id === +td.parentElement.dataset.id); if (e) td.textContent = ago(e.ts); } }, 5000);

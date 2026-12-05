@@ -129,6 +129,9 @@ const CONFIG = {
   const N = v => v == null ? null : typeof v === 'object' ? +(v.$numberLong ?? v.$numberDouble ?? v.$numberInt ?? v.$numberDecimal ?? NaN) : +v;
   const num = v => v == null || isNaN(v) ? '–' : Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : Math.abs(v) >= 1e4 ? (v / 1e3).toFixed(1) + 'k' : Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
   const int = v => v == null || isNaN(v) ? '–' : Math.round(v).toLocaleString('en-US');
+  // Names come from the data, and anyone who can write to the server picks them. krust.report's text
+  // goes back to Claude: quote names, short and in a plain character set, so they read as data.
+  const quoted = s => JSON.stringify(String(s).replace(/[^\w.:\/@#{}-]/g, '?').slice(0, 60));
   const bytes = v => { if (v == null || isNaN(v)) return '–'; const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB']; let i = 0; while (Math.abs(v) >= 1024 && i < u.length - 1) { v /= 1024; i++; } return (i ? v.toFixed(v < 10 ? 1 : 0) : Math.round(v)) + ' ' + u[i]; };
   const ms = v => v == null || isNaN(v) ? '–' : v >= 100 ? Math.round(v) + ' ms' : v >= 1 ? v.toFixed(1) + ' ms' : v.toFixed(2) + ' ms';
   const dur = s => { s = Math.max(0, Math.round(s)); if (s < 3600) return Math.floor(s / 60) + 'm'; if (s < 86400) return Math.floor(s / 3600) + 'h ' + Math.floor(s % 3600 / 60) + 'm'; return Math.floor(s / 86400) + 'd ' + Math.floor(s % 86400 / 3600) + 'h'; };
@@ -351,7 +354,7 @@ const CONFIG = {
     const real = colls.filter(c => c.type !== 'view');
     const docs = real.reduce((a, c) => a + (c.count || 0), 0);
     krust.report({ text: `MongoDB ${conn}: ${cur == null ? 'ops measuring' : num(cur) + ' ops/s'}${peak != null ? ` (peak ${num(peak)})` : ''}; ${real.length} collections, ${int(docs)} documents` +
-      (real.length ? ': ' + real.slice().sort((a, b) => (b.count || 0) - (a.count || 0)).slice(0, 5).map(c => `${c.ns} ${int(c.count)}`).join(', ') : '') });
+      (real.length ? ': ' + real.slice().sort((a, b) => (b.count || 0) - (a.count || 0)).slice(0, 5).map(c => `${quoted(c.ns)} ${int(c.count)}`).join(', ') : '') });
   }
 
   $('every').onchange = schedule;
