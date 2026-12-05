@@ -1,0 +1,24 @@
+{
+  "title": "Kubernetes overview",
+  "description": "Workloads of the cluster: pods, deployments, statefulsets and daemonsets, what is failing, CPU and memory by namespace over an hour, and the busiest pods.",
+  "requires": { "krust": 1 },
+  "params": {
+    "prometheus": { "type": "prometheus", "label": "Prometheus", "default": null },
+    "window": { "type": "string", "label": "Count restarts over (a Prometheus duration)", "default": "1h" },
+    "topNamespaces": { "type": "number", "label": "Namespaces drawn in each chart", "default": 6 },
+    "topPods": { "type": "number", "label": "Pods in Top pods", "default": 10 }
+  },
+  "reads": {
+    "prometheus": [
+      "kube_node_info", "kube_node_status_condition", "kube_node_status_allocatable", "kube_pod_status_phase",
+      "kube_pod_container_resource_requests", "kube_pod_container_resource_limits",
+      "kube_pod_container_status_restarts_total", "kube_pod_container_status_waiting_reason",
+      "kube_pod_container_status_last_terminated_reason", "kube_deployment_spec_replicas",
+      "kube_deployment_status_replicas_available", "kube_statefulset_replicas", "kube_statefulset_status_replicas_ready",
+      "kube_daemonset_status_desired_number_scheduled", "kube_daemonset_status_number_ready", "kube_job_status_failed",
+      "kube_persistentvolumeclaim_status_phase", "container_cpu_usage_seconds_total", "container_memory_working_set_bytes",
+      "container_cpu_cfs_periods_total", "container_cpu_cfs_throttled_periods_total"
+    ]
+  },
+  "maintainer": "krust"
+}

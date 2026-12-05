@@ -1,0 +1,199 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="_lib/uPlot.min.css">
+<script src="_lib/uPlot.iife.min.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; color: var(--krust-fg); font: 12px var(--krust-font); overflow: hidden; }
+  body { display: flex; flex-direction: column; padding: 10px 12px; box-sizing: border-box; gap: 8px; -webkit-user-select: none; user-select: none; cursor: default; }
+  * { box-sizing: border-box; }
+  header { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  h1 { font-size: 14px; margin: 0; white-space: nowrap; }
+  .sub { color: var(--krust-muted); font: 11px var(--krust-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #6fd08c; display: inline-block; animation: pulse 1.6s ease-in-out infinite; flex: none; }
+  .dot.bad { background: #ff8a84; animation: none; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  #error { color: #ff8a84; font: 11px var(--krust-mono); }
+  #error:empty, #missing:empty { display: none; }
+  #missing { color: #f5c26b; font: 11px var(--krust-mono); }
+  /* An even split of the 4 cards: layout() picks 4×1, 2×2 or 1×4 from the tile's shape. In a small tile the grid scrolls. */
+  .grid { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(120px, 1fr)); gap: 10px; }
+  .card { display: flex; flex-direction: column; min-height: 0; min-width: 0; border: 1px solid var(--krust-grid); border-radius: 8px; padding: 6px 10px; }
+  .head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .name { color: var(--krust-muted); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; font-size: 10px; }
+  .val { font: 600 17px var(--krust-mono); white-space: nowrap; }
+  .detail { color: var(--krust-muted); font: 10.5px var(--krust-mono); margin: 1px 0 3px; min-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .detail i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 3px; vertical-align: -1px; }
+  .chart { flex: 1; min-height: 0; }
+  .empty { color: var(--krust-muted); padding: 6px 2px; font: 11px var(--krust-mono); }
+</style></head>
+<body>
+  <header><h1>Cluster resources</h1><span class="dot" id="dot"></span><span class="sub" id="sub">loading…</span></header>
+  <div id="error"></div>
+  <div id="missing"></div>
+  <div class="grid">
+    <div class="card"><div class="head"><span class="name">CPU</span><span class="val" id="v-cpu">–</span></div><div class="detail" id="d-cpu"></div><div class="chart" id="c-cpu"></div></div>
+    <div class="card"><div class="head"><span class="name">Memory</span><span class="val" id="v-mem">–</span></div><div class="detail" id="d-mem"></div><div class="chart" id="c-mem"></div></div>
+    <div class="card"><div class="head"><span class="name">Disk</span><span class="val" id="v-disk">–</span></div><div class="detail" id="d-disk"></div><div class="chart" id="c-disk"></div></div>
+    <div class="card"><div class="head"><span class="name">Network</span><span class="val" id="v-net">–</span></div><div class="detail" id="d-net"></div><div class="chart" id="c-net"></div></div>
+  </div>
+<script>
+// Needs: Prometheus with node-exporter (node_cpu_seconds_total, node_memory_*, node_filesystem_*, node_disk_*,
+// node_network_*, node_uname_info). Reads only from Prometheus, and only totals for the whole cluster.
+// Defaults: the cluster's Prometheus from Krust Settings. Values Krust fills in from widget.json's params come last.
+const CONFIG = {
+  // Where Prometheus is, as krust.prometheus takes it: { kubernetes_service: { namespace, service, port } }
+  // or { endpoint }. null: the cluster's Prometheus from Krust Settings.
+  prometheus: null,
+  // The filesystems counted as Disk: each node's root filesystem.
+  fsFilter: 'fstype!~"tmpfs|overlay|squashfs|nsfs|vfat",mountpoint="/"',
+  // The network devices counted: physical ones, not loopback, bridges or the CNI's virtual devices.
+  netFilter: 'device!~"lo|veth.*|cni.*|flannel.*|docker.*|cali.*|tunl.*|vxlan.*|kube-ipvs.*|cilium.*|lxc.*"',
+  range: 3600, step: 60, // seconds of history in the charts, and between their points
+  refresh: '30s',
+  ...((window.krust && krust.config) || {}),
+};
+
+(async () => {
+  await krust.ready;
+  const $ = id => document.getElementById(id);
+  const T = () => krust.theme;
+  const target = CONFIG.prometheus, F = CONFIG.fsFilter, NET = CONFIG.netFilter;
+  const bytes = v => { if (v == null || isNaN(v)) return '–'; const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB']; let i = 0; while (Math.abs(v) >= 1024 && i < u.length - 1) { v /= 1024; i++; } return (i ? v.toFixed(v < 10 ? 1 : 0) : Math.round(v)) + ' ' + u[i]; };
+  const rate = v => v == null || isNaN(v) ? '–' : bytes(v) + '/s';
+  const pct = v => v == null || isNaN(v) ? '–' : v.toFixed(1) + '%';
+  const pct0 = v => v == null || isNaN(v) ? '–' : Math.round(v) + '%';
+  const errs = {};
+  const showErr = () => { const m = Object.values(errs).join(' · '); $('error').textContent = m; $('dot').className = 'dot' + (m ? ' bad' : ''); };
+  // Both lines of a card in one query: each is tagged with a label k.
+  const tag = (k, expr) => `label_replace(${expr}, "k", "${k}", "", "")`;
+  const state = {};
+
+  // ---- layout: the grid whose cards come closest to a landscape card ---------------------------------
+  function layout() {
+    const g = document.querySelector('.grid'), W = g.clientWidth, H = g.clientHeight, gap = 10;
+    let best = null;
+    for (const cols of [4, 2, 1]) {
+      const rows = 4 / cols, cw = (W - gap * (cols - 1)) / cols, ch = (H - gap * (rows - 1)) / rows;
+      const score = (cw >= 200 && ch >= 120 ? 0 : 100) + Math.abs(Math.log((cw / Math.max(ch, 1)) / 1.6));
+      if (!best || score < best.score) best = { cols, rows, score };
+    }
+    g.style.gridTemplateColumns = `repeat(${best.cols}, minmax(0, 1fr))`;
+    g.style.gridTemplateRows = `repeat(${best.rows}, minmax(120px, 1fr))`;
+  }
+  layout();
+
+  // ---- the four cards ----------------------------------------------------------------------------------
+  const CARDS = {
+    cpu: { fmt: pct0, yRange: [0, 100], lines: [['used', '100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m])))'], ['iowait', '100 * avg(rate(node_cpu_seconds_total{mode="iowait"}[5m]))']] },
+    mem: { fmt: bytes, lines: [['used', 'sum(node_memory_MemTotal_bytes) - sum(node_memory_MemAvailable_bytes)'], ['total', 'sum(node_memory_MemTotal_bytes)']] },
+    disk: { fmt: rate, lines: [['read', 'sum(rate(node_disk_read_bytes_total[5m]))'], ['write', 'sum(rate(node_disk_written_bytes_total[5m]))']] },
+    net: { fmt: rate, lines: [['rx', `sum(rate(node_network_receive_bytes_total{${NET}}[5m]))`], ['tx', `sum(rate(node_network_transmit_bytes_total{${NET}}[5m]))`]] },
+  };
+  const BYTE_INCRS = []; for (let k = 0; k < 6; k++) for (const m of [1, 2, 5, 10, 20, 50, 100, 200, 500]) BYTE_INCRS.push(m * 1024 ** k);
+  const lastOf = a => { for (let i = (a || []).length - 1; i >= 0; i--) if (a[i] != null) return a[i]; return null; };
+  const maxOf = a => { const v = (a || []).filter(x => x != null); return v.length ? Math.max(...v) : null; };
+  const sizeOf = el => ({ width: Math.max(100, el.clientWidth), height: Math.max(50, el.clientHeight) });
+
+  function draw(key) {
+    const c = CARDS[key]; if (!c.data) return;
+    const el = $('c-' + key);
+    const { times, series } = krust.prometheus.align(c.data, 'k');
+    const ys = c.lines.map(([k]) => (series.find(s => s.label === k) || {}).values || times.map(() => null));
+    c.ys = ys; c.times = times;
+    if (c.plot) { c.plot.destroy(); c.plot = null; }
+    if (!series.length) { el.innerHTML = '<div class="empty">No data.</div>'; return; }
+    el.innerHTML = '';
+    const th = T(), mono = th['--krust-mono'] || 'monospace', isBytes = c.fmt !== pct0;
+    const ax = { stroke: th['--krust-muted'], grid: { stroke: th['--krust-grid'], width: 1 }, ticks: { show: false }, font: `10px ${mono}` };
+    c.plot = new uPlot({
+      ...sizeOf(el), legend: { show: false }, padding: [6, 6, 0, 0],
+      cursor: { drag: { x: false, y: false }, points: { size: 5 } },
+      scales: { y: { range: c.yRange ? () => c.yRange : (u, mn, mx) => [0, (mx || 0) * 1.1 || 1] } },
+      axes: [{ ...ax, space: 70, values: (u, v) => v.map(t => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) },
+             { ...ax, size: 58, space: 40, ...(isBytes ? { incrs: BYTE_INCRS } : {}), values: (u, v) => v.map(c.fmt) }],
+      series: [{}, ...c.lines.map(([k], i) => ({ label: k, stroke: th[`--krust-series-${i + 1}`], width: 1.5, points: { show: false } }))],
+      // Hovering shows that moment's values in the card's detail line; leaving puts the summary back.
+      hooks: { setCursor: [u => { const i = u.cursor.idx; const d = $('d-' + key);
+        if (i == null) { d.innerHTML = c.detail || ''; return; }
+        d.textContent = new Date(u.data[0][i] * 1000).toLocaleTimeString() + ' · ' + c.lines.map(([k], j) => `${k} ${c.fmt(u.data[j + 1][i])}`).join(' · '); }] },
+    }, [times, ...ys], el);
+  }
+  const swatch = i => `<i style="background:var(--krust-series-${i + 1})"></i>`;
+  function detail(key, html) { CARDS[key].detail = html; $('d-' + key).innerHTML = html; }
+  function summarise(key) {
+    const c = CARDS[key], ys = c.ys || [];
+    if (key === 'cpu') {
+      state.cpu = lastOf(ys[0]); state.iowait = lastOf(ys[1]);
+      $('v-cpu').textContent = pct(state.cpu);
+      detail('cpu', `${swatch(0)}used ${pct(state.cpu)} ${swatch(1)}iowait ${pct(state.iowait)} · peak ${pct(maxOf(ys[0]))}${state.cores ? ` · ${state.cores} cores` : ''}`);
+    } else if (key === 'mem') {
+      const used = lastOf(ys[0]), total = lastOf(ys[1]);
+      state.mem = total ? 100 * used / total : null; state.memUsed = used; state.memTotal = total;
+      $('v-mem').textContent = pct(state.mem);
+      detail('mem', `${swatch(0)}used ${bytes(used)} ${swatch(1)}of ${bytes(total)}`);
+    } else if (key === 'disk') {
+      state.read = lastOf(ys[0]); state.write = lastOf(ys[1]);
+      diskHead();
+    } else if (key === 'net') {
+      state.rx = lastOf(ys[0]); state.tx = lastOf(ys[1]);
+      $('v-net').textContent = `↓ ${rate(state.rx)}`;
+      detail('net', `${swatch(0)}rx ${rate(state.rx)} ${swatch(1)}tx ${rate(state.tx)} · peak rx ${rate(maxOf(ys[0]))}`);
+    }
+    report();
+  }
+  function diskHead() {
+    state.disk = state.diskSize ? 100 * state.diskUsed / state.diskSize : null;
+    $('v-disk').textContent = pct(state.disk);
+    detail('disk', `${state.diskSize ? `root ${bytes(state.diskUsed)} of ${bytes(state.diskSize)} · ` : state.fsCount === 0 ? 'no filesystem matches fsFilter · ' : ''}${swatch(0)}read ${rate(state.read)} ${swatch(1)}write ${rate(state.write)}`);
+  }
+  for (const key of Object.keys(CARDS)) {
+    const c = CARDS[key];
+    krust.prometheus.queryRange({ query: c.lines.map(([k, e]) => tag(k, e)).join(' or '), range: CONFIG.range, step: CONFIG.step, refresh: CONFIG.refresh, target },
+      data => { c.data = data; delete errs[key]; showErr(); draw(key); summarise(key); },
+      e => { errs[key] = `${key}: ${e.message || e.code}`; showErr(); report(); });
+  }
+
+  // ---- totals now: cores, nodes, root filesystems --------------------------------------------------------
+  const INFO = [
+    tag('cores', 'count(node_cpu_seconds_total{mode="idle"})'),
+    tag('nodes', 'count(node_uname_info)'),
+    tag('memNodes', 'count(node_memory_MemTotal_bytes)'),
+    tag('diskUsed', `sum(node_filesystem_size_bytes{${F}}) - sum(node_filesystem_avail_bytes{${F}})`),
+    tag('diskSize', `sum(node_filesystem_size_bytes{${F}})`),
+    tag('fsCount', `count(node_filesystem_size_bytes{${F}})`),
+  ].join(' or ');
+  krust.prometheus.query({ query: INFO, refresh: CONFIG.refresh, target }, d => {
+    delete errs.totals; showErr();
+    const m = Object.fromEntries((d.result || []).map(x => [x.metric.k, +x.value[1]]));
+    state.cores = m.cores ?? null; state.nodes = m.nodes ?? m.memNodes ?? null;
+    const none = state.none = m.cores == null && m.memNodes == null;
+    state.diskUsed = m.diskUsed ?? null; state.diskSize = m.diskSize ?? null; state.fsCount = none ? null : m.fsCount ?? 0;
+    $('missing').textContent = none ? 'No node-exporter series (node_*): this widget reads node-exporter only.' : '';
+    $('sub').textContent = state.nodes ? `${state.nodes} node${state.nodes === 1 ? '' : 's'} · last ${Math.round(CONFIG.range / 60)} min · every ${CONFIG.refresh}` : `last ${Math.round(CONFIG.range / 60)} min · every ${CONFIG.refresh}`;
+    diskHead(); if (CARDS.cpu.ys) summarise('cpu'); else report();
+  }, e => { errs.totals = `totals: ${e.message || e.code}`; showErr(); report(); });
+
+  function report() {
+    if (state.none) { krust.report({ text: 'Cluster resources: Prometheus has no node-exporter series (node_*), so CPU, memory, disk and network are unknown' }); return; }
+    // A card whose query failed is said to be unknown, not given as dashes.
+    const part = (key, name, text) => errs[key] ? `${name} could not be loaded` : text;
+    krust.report({ text: `Cluster totals from node-exporter${state.nodes ? `, ${state.nodes} nodes` : ''}${state.cores ? `, ${state.cores} cores` : ''}: ` + [
+      part('cpu', 'CPU', `CPU ${pct(state.cpu)} used (iowait ${pct(state.iowait)})`),
+      part('mem', 'memory', `memory ${pct(state.mem)} used (${bytes(state.memUsed)} of ${bytes(state.memTotal)})`),
+      part('totals', 'filesystem totals', state.fsCount === 0 ? 'no filesystem matches fsFilter' : `root filesystems ${pct(state.disk)} used`),
+      part('disk', 'disk I/O', `disk read ${rate(state.read)} write ${rate(state.write)}`),
+      part('net', 'network', `network rx ${rate(state.rx)} tx ${rate(state.tx)}`),
+    ].join(', ') });
+  }
+
+  // The tile can change size without a window resize: watch the grid itself.
+  let rz = 0;
+  new ResizeObserver(() => { cancelAnimationFrame(rz); rz = requestAnimationFrame(() => {
+    layout();
+    for (const c of Object.values(CARDS)) if (c.plot) c.plot.setSize({ width: 100, height: 50 });   // shrink first so the cards can reflow
+    requestAnimationFrame(() => { for (const key of Object.keys(CARDS)) if (CARDS[key].plot) CARDS[key].plot.setSize(sizeOf($('c-' + key))); });
+  }); }).observe(document.body);
+  krust.onThemeChange(() => Object.keys(CARDS).forEach(draw));
+})();
+</script>
+</body></html>

@@ -10,3 +10,8 @@
 /widgets/opensearch-explorer/ @vanchonlee
 /widgets/pg-explorer/       @vanchonlee
 /widgets/mongo-explorer/    @vanchonlee
+/widgets/pg-monitor/        @vanchonlee
+/widgets/mongo-monitor/     @vanchonlee
+/widgets/opensearch-monitor/ @vanchonlee
+/widgets/k8s-overview/      @vanchonlee
+/widgets/cluster-resources/ @vanchonlee

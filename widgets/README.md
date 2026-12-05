@@ -2,17 +2,23 @@
 
 A widget is a small HTML page that Krust shows on a cluster's Widgets board, with live data
 from that cluster: Prometheus, the Kubernetes API, and the databases connected in Krust.
-Each folder here is one widget.
+Each folder here is one widget. A topic can have several: an explorer to browse the data, and
+monitors for live numbers.
 
 | Widget | Shows | Needs |
 |---|---|---|
 | [pg-live](pg-live/) | Transactions per second, connections and running queries of one Postgres server | A Postgres connection (plugin `postgres`) |
 | [pg-explorer](pg-explorer/) | Tables, rows, columns, indexes and definitions of one Postgres database, and a read-only SQL box | A Postgres connection (plugin `postgres`) |
+| [pg-monitor](pg-monitor/) | Throughput, cache hit, WAL, locks, replication and the busiest tables of one Postgres server | A Postgres connection (plugin `postgres`) |
 | [mongo-live](mongo-live/) | Operations per second, latency, and documents and operations per collection | A MongoDB connection (plugin `mongodb`); per-collection operations need a `mongod`, not a `mongos` |
 | [mongo-explorer](mongo-explorer/) | Documents with a filter, projection and sort, a sampled schema, indexes and their use, query plans and read-only aggregations | A MongoDB connection (plugin `mongodb`) |
+| [mongo-monitor](mongo-monitor/) | Connections, queues, cache, documents examined per returned, network and running operations, with the server's pods from Prometheus | A MongoDB connection (plugin `mongodb`); Prometheus for the pods |
 | [redis-explorer](redis-explorer/) | Key browser, value viewer, throughput and slow log | A Redis 6 or later connection (plugin `redis`) |
 | [opensearch-explorer](opensearch-explorer/) | Health, nodes, indices and shards of an OpenSearch cluster, a read-only document browser and a GET console | An OpenSearch Operations connection (plugin `opensearch-operations`) |
+| [opensearch-monitor](opensearch-monitor/) | Live indexing and search rates, and each node's heap, CPU, disk, GC and thread pools | An OpenSearch Operations connection (plugin `opensearch-operations`) |
 | [node-health](node-health/) | CPU, memory, requests and conditions of every node | Prometheus with node-exporter and kube-state-metrics |
+| [k8s-overview](k8s-overview/) | Pods, deployments, statefulsets and daemonsets, what is failing, CPU and memory by namespace, the busiest pods | Prometheus with kube-state-metrics and cAdvisor |
+| [cluster-resources](cluster-resources/) | The whole cluster's CPU, memory, disk and network, with an hour of history | Prometheus with node-exporter |
 
 Widgets only read. They run in Krust's sandbox: no network, and data only through Krust,
 which refuses any request that would change something or ask the user.

@@ -99,6 +99,9 @@ const CONFIG = {
 (async () => {
   await krust.ready;
   const $ = id => document.getElementById(id);
+  // Node names come from Prometheus labels. krust.report's text goes back to Claude: quote names,
+  // short and in a plain character set, so they read as data.
+  const quoted = s => JSON.stringify(String(s).replace(/[^\w.:\/@#{}-]/g, '?').slice(0, 60));
   const T = () => krust.theme;
   const target = CONFIG.prometheus, L = CONFIG.nodeLabel, R = CONFIG.rate;
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -212,7 +215,7 @@ const CONFIG = {
     $('t-hot-d').textContent = hot ? `${pct(hot.score)} ${hot.what}` : '';
     $('sub').textContent = `${names.length} node${names.length === 1 ? '' : 's'} · every ${CONFIG.refresh}`;
     krust.report({ text: `${names.length} node${names.length === 1 ? '' : 's'}${D.cond ? `, ${notReady ? notReady + ' not ready' : 'all ready'}` : ''}. CPU ${pct(cpuAll)} (${cores(sumCU)}/${sumC} cores), memory ${pct(memAll)} (${gib(sumMU)}/${gib(sumMT)} GiB). ` +
-      names.map(n => { const c = cpu.get(n), m = mu.get(n), t = mt.get(n); return `${n}: CPU ${pct(c)}, mem ${pct(m != null && t ? 100 * m / t : null)}`; }).join('; ') });
+      names.map(n => { const c = cpu.get(n), m = mu.get(n), t = mt.get(n); return `${quoted(n)}: CPU ${pct(c)}, mem ${pct(m != null && t ? 100 * m / t : null)}`; }).join('; ') });
     syncCharts();
   }
   $('nodes').addEventListener('click', e => { const el = e.target.closest('.node'); if (!el) return; focus = focus === el.dataset.n ? null : el.dataset.n; render(); });
