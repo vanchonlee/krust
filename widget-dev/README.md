@@ -25,6 +25,7 @@ names, which are the defaults of the library's widgets:
 | `krust-lab-pg-widget-lab` | postgres | `postgres://postgres.widget-lab.svc:5432/shop` | `krust`, `postgres-password` |
 | `krust-lab-mongo-widget-lab` | mongodb | `mongodb://mongodb.widget-lab.svc:27017/shop?authSource=admin` | `krust`, `mongodb-password` |
 | `krust-lab-redis-open` | redis | `redis://redis-open.widget-lab.svc:6379/0` | none |
+| `krust-lab-opensearch-widget-lab` | opensearch-operations | `https://opensearch.widget-lab.svc:9200`, TLS verification skipped (the lab's certificate is self-signed) | `admin`, `opensearch-password` |
 
 The lab has no Prometheus. For a widget that reads Prometheus, use a test cluster with
 kube-prometheus-stack or the `prometheus` Helm chart.
@@ -44,10 +45,11 @@ kube-prometheus-stack or the `prometheus` Helm chart.
   ```
 
 - **`widget.json`**: what the widget needs and reads ([schema](widget.schema.json)):
-  - `requires`: the `window.krust` API version (1) and each connector with its contract
-    (`redis`, `postgres`, `mongodb`: 1).
+  - `requires`: the `window.krust` API version (1), each connector with its contract
+    (`redis`, `postgres`, `mongodb`: 1), and each plugin whose connection the page reads through,
+    with the lowest plugin version it works with (`opensearch-operations`: `1.2.1`).
   - `params`: each value of `CONFIG` that belongs to a cluster. Types: `connection` (with
-    `connector`, no default), `namespace`, `prometheus` (`null` for the cluster's Prometheus in
+    `connector` or `plugin`, no default), `namespace`, `prometheus` (`null` for the cluster's Prometheus in
     Krust Settings), `string` and `number`.
   - `reads`: each tool the page calls (or `prometheus`, `kubernetes`) and what it reads through it:
     commands, views, metrics. Reviewers read this; `check.mjs` checks the tools against the page.

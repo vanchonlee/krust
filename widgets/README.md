@@ -9,6 +9,7 @@ Each folder here is one widget.
 | [pg-live](pg-live/) | Transactions per second, connections and running queries of one Postgres server | A Postgres connection (plugin `postgres`) |
 | [mongo-live](mongo-live/) | Operations per second, latency, and documents and operations per collection | A MongoDB connection (plugin `mongodb`); per-collection operations need a `mongod`, not a `mongos` |
 | [redis-explorer](redis-explorer/) | Key browser, value viewer, throughput and slow log | A Redis 6 or later connection (plugin `redis`) |
+| [opensearch-explorer](opensearch-explorer/) | Health, nodes, indices and shards of an OpenSearch cluster, a read-only document browser and a GET console | An OpenSearch Operations connection (plugin `opensearch-operations`) |
 | [node-health](node-health/) | CPU, memory, requests and conditions of every node | Prometheus with node-exporter and kube-state-metrics |
 
 Widgets only read. They run in Krust's sandbox: no network, and data only through Krust,
@@ -33,7 +34,7 @@ of a widget are `<name>/v<version>`: see [all tags](https://github.com/vanchonle
 | File | What |
 |---|---|
 | `index.html` | The page, plus any `.js`, `.css` or data files next to it |
-| `widget.json` | What the widget needs: the Krust API, the connectors, its parameters, and what it reads |
+| `widget.json` | What the widget needs: the Krust API, the connectors or plugins, its parameters, and what it reads |
 | `release.json` | Its ID, owners and versions |
 | `README.md` | What it shows, what it needs, what it reads, the load it puts on a server, and where it was tried |
 | `screenshot.png` | The widget, on the test lab, not on a real system |

@@ -13,6 +13,9 @@ const MAX_FILES = 500;
 const MAX_BYTES = 32 * 1024 * 1024;
 const LIBS = new Set(['uPlot.iife.min.js', 'uPlot.min.css', 'echarts.min.js']);   // what Krust serves under _lib/
 const CONNECTORS = new Set(['redis', 'postgres', 'mongodb']);
+// Plugins in Krust's official marketplace whose connections a widget may read through.
+const PLUGINS = new Set(['opensearch', 'opensearch-operations', 'datadog']);
+const SEMVER = /^\d+\.\d+\.\d+$/;
 const PARAM_TYPES = ['connection', 'namespace', 'prometheus', 'string', 'number'];
 const TEXT = new Set(['.html', '.htm', '.js', '.mjs', '.css', '.json', '.md', '.txt', '.csv', '.svg']);
 const CODE = new Set(['.html', '.htm', '.js', '.mjs', '.css']);
@@ -83,13 +86,20 @@ function checkManifest(file, m) {
   const r = m.requires;
   if (!isObject(r)) error(file, 'requires: an object');
   else {
-    for (const key of Object.keys(r)) if (!['krust', 'connectors'].includes(key)) error(file, `requires: unknown field ${key}`);
+    for (const key of Object.keys(r)) if (!['krust', 'connectors', 'plugins'].includes(key)) error(file, `requires: unknown field ${key}`);
     if (!Number.isInteger(r.krust) || r.krust < 1) error(file, 'requires.krust: the apiVersion of window.krust the page was written for (1)');
     if (r.connectors !== undefined) {
       if (!isObject(r.connectors)) error(file, 'requires.connectors: an object, from connector to contract number');
       else for (const [name, contract] of Object.entries(r.connectors)) {
         if (!Number.isInteger(contract) || contract < 1) error(file, `requires.connectors.${name}: a contract number`);
         if (!CONNECTORS.has(name)) warn(file, `requires.connectors.${name}: not a connector Krust has (${[...CONNECTORS].join(', ')})`);
+      }
+    }
+    if (r.plugins !== undefined) {
+      if (!isObject(r.plugins)) error(file, 'requires.plugins: an object, from plugin to the lowest version the page works with');
+      else for (const [name, version] of Object.entries(r.plugins)) {
+        if (typeof version !== 'string' || !SEMVER.test(version)) error(file, `requires.plugins.${name}: a version such as 1.2.1`);
+        if (!PLUGINS.has(name)) warn(file, `requires.plugins.${name}: not a plugin Krust has (${[...PLUGINS].join(', ')})`);
       }
     }
   }
@@ -99,14 +109,18 @@ function checkManifest(file, m) {
     const at = `params.${name}`;
     if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name)) error(file, `${at}: a name of letters, digits and _`);
     if (!isObject(p)) { error(file, `${at}: an object`); continue; }
-    for (const key of Object.keys(p)) if (!['type', 'label', 'connector', 'default'].includes(key)) error(file, `${at}: unknown field ${key}`);
+    for (const key of Object.keys(p)) if (!['type', 'label', 'connector', 'plugin', 'default'].includes(key)) error(file, `${at}: unknown field ${key}`);
     if (!PARAM_TYPES.includes(p.type)) error(file, `${at}.type: one of ${PARAM_TYPES.join(', ')}`);
     if (!isText(p.label, 60)) error(file, `${at}.label: a string of 1 to 60 characters`);
     if (p.type === 'connection') {
-      if (typeof p.connector !== 'string') error(file, `${at}.connector: the connector of the connection`);
-      else if (!isObject(r?.connectors) || !(p.connector in r.connectors)) error(file, `${at}.connector: ${p.connector} is not in requires.connectors`);
+      if (('connector' in p) === ('plugin' in p)) error(file, `${at}: a connection has either connector or plugin`);
+      else if ('connector' in p) {
+        if (typeof p.connector !== 'string') error(file, `${at}.connector: the connector of the connection`);
+        else if (!isObject(r?.connectors) || !(p.connector in r.connectors)) error(file, `${at}.connector: ${p.connector} is not in requires.connectors`);
+      } else if (typeof p.plugin !== 'string') error(file, `${at}.plugin: the plugin of the connection`);
+      else if (!isObject(r?.plugins) || !(p.plugin in r.plugins)) error(file, `${at}.plugin: ${p.plugin} is not in requires.plugins`);
       if ('default' in p) error(file, `${at}: a connection has no default; whoever installs the widget chooses one`);
-    } else if ('connector' in p) error(file, `${at}.connector: only a connection has one`);
+    } else if ('connector' in p || 'plugin' in p) error(file, `${at}: only a connection has a connector or plugin`);
     if ('default' in p && p.type !== 'connection') {
       const d = p.default;
       const fits = p.type === 'number' ? typeof d === 'number'

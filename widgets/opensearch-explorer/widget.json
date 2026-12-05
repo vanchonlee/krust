@@ -1,0 +1,19 @@
+{
+  "title": "OpenSearch explorer",
+  "description": "Health, nodes, indices and shards of one OpenSearch cluster, with a read-only document browser and a GET console.",
+  "requires": { "krust": 1, "plugins": { "opensearch-operations": "1.2.1" } },
+  "params": {
+    "connection": { "type": "connection", "plugin": "opensearch-operations", "label": "OpenSearch Operations connection" },
+    "indices": { "type": "string", "label": "Index pattern to list", "default": "*" },
+    "excludeFields": { "type": "string", "label": "Fields left out of documents", "default": "*embedding*" }
+  },
+  "reads": {
+    "krust_plugin__opensearch_operations__request": [
+      "GET /, /_cluster/health, /_cluster/stats (filtered with filter_path)",
+      "GET /_cat/nodes, /_cat/nodeattrs, /_cat/indices/<pattern>, /_cat/aliases, /_cat/shards/<pattern>",
+      "GET /<index>/_mapping and /<index>/_search with q, sort, from, size and _source_excludes, when you browse documents",
+      "Any GET path you type in the REST tab, or pick from its examples"
+    ]
+  },
+  "maintainer": "krust"
+}
