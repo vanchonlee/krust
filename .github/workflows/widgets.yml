@@ -1,0 +1,62 @@
+name: Widgets
+
+on:
+  pull_request:
+    paths:
+      - 'widgets/**'
+      - 'widget-dev/**'
+      - 'krust-widgets.json'
+      - '.github/CODEOWNERS'
+      - '.github/workflows/widgets.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'widgets/**'
+      - 'widget-dev/**'
+      - 'krust-widgets.json'
+      - '.github/CODEOWNERS'
+      - '.github/workflows/widgets.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check widgets
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            node widget-dev/check.mjs --base "origin/$BASE_REF"
+          else
+            node widget-dev/check.mjs
+          fi
+
+  tag:
+    # After a merge to main: tag each new version as <name>/v<version>.
+    if: github.event_name == 'push'
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tag new versions
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          node widget-dev/tag-releases.mjs --push

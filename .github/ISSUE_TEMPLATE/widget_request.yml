@@ -1,0 +1,28 @@
+name: Widget request
+description: Ask for a widget in the widget library
+title: "[Widget]: "
+labels: ["widget", "triage"]
+body:
+  - type: textarea
+    id: show
+    attributes:
+      label: What the widget should show
+      description: The question it answers at a glance.
+      placeholder: Consumer lag per topic and group, and which partitions are behind.
+    validations:
+      required: true
+
+  - type: textarea
+    id: source
+    attributes:
+      label: Where the data comes from
+      description: A Krust connector (Postgres, Redis, MongoDB), a plugin, Prometheus and which exporter, or the Kubernetes API. Do not paste values of your own systems.
+      placeholder: Prometheus with kafka-exporter.
+    validations:
+      required: true
+
+  - type: input
+    id: versions
+    attributes:
+      label: Software versions
+      placeholder: Kafka 3.7, kafka-exporter 1.8

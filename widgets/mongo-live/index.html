@@ -1,0 +1,370 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="_lib/uPlot.min.css">
+<script src="_lib/uPlot.iife.min.js"></script>
+<style>
+  :root {
+    --pane: color-mix(in srgb, var(--krust-fg) 3.5%, transparent);
+    --pane2: color-mix(in srgb, var(--krust-fg) 6%, transparent);
+    --hover: color-mix(in srgb, var(--krust-fg) 7%, transparent);
+    --sel: color-mix(in srgb, var(--krust-accent) 24%, transparent);
+    --red: #ff8a84; --amber: #f5c26b; --green: #6fd08c;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: transparent; color: var(--krust-fg); font: 12px var(--krust-font); overflow: hidden; }
+  body { display: flex; flex-direction: column; padding: 10px 12px; gap: 8px; -webkit-user-select: none; user-select: none; cursor: default; }
+  ::-webkit-scrollbar { width: 9px; height: 9px; }
+  ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--krust-fg) 18%, transparent); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
+  header { display: flex; align-items: center; gap: 8px; }
+  h1 { font-size: 14px; margin: 0; display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+  .sub { color: var(--krust-muted); font: 11px var(--krust-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .sp { flex: 1; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); display: inline-block; flex: none; }
+  .dot.live { animation: pulse 1.6s ease-in-out infinite; } .dot.paused { background: var(--krust-muted); } .dot.bad { background: var(--red); }
+  @keyframes pulse { 50% { opacity: .35; } }
+  select, .btn { font: 11px var(--krust-font); color: var(--krust-fg); background: var(--pane2); border: 1px solid transparent; border-radius: 6px; height: 22px; padding: 0 7px; outline: none; }
+  select:focus { border-color: var(--krust-accent); }
+  select option { background: var(--krust-bg); }
+  .btn:hover { background: var(--hover); } .btn.on { background: var(--sel); }
+  #error { color: var(--red); font: 11px var(--krust-mono); }
+  #error:empty { display: none; }
+
+  .heroes { display: grid; grid-template-columns: 1.4fr repeat(3, 1fr); gap: 8px; flex: none; }
+  @media (max-width: 720px) { .heroes { grid-template-columns: repeat(2, 1fr); } }
+  .hero { border: 1px solid var(--krust-grid); border-radius: 9px; padding: 8px 11px; background: var(--pane); min-width: 0; }
+  .hero .k { color: var(--krust-muted); font-size: 9.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; display: flex; justify-content: space-between; gap: 6px; }
+  .hero .v { font: 600 26px/1.15 var(--krust-mono); white-space: nowrap; margin-top: 2px; }
+  .hero .v small { font-size: 13px; color: var(--krust-muted); font-weight: 500; }
+  .hero .d { color: var(--krust-muted); font: 10.5px var(--krust-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 3px 10px; margin-top: 4px; font: 10.5px var(--krust-mono); color: var(--krust-muted); }
+  .chips span { cursor: pointer; white-space: nowrap; }
+  .chips span.off { opacity: .35; text-decoration: line-through; }
+  .chips i { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 4px; vertical-align: -0.5px; }
+  .chips b { color: var(--krust-fg); font-weight: 600; }
+
+  .card { border: 1px solid var(--krust-grid); border-radius: 9px; padding: 6px 10px 4px; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  .card .ch { display: flex; gap: 10px; align-items: baseline; font-size: 10.5px; color: var(--krust-muted); }
+  .card .ch b { font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; }
+  .card .ch .hv { margin-left: auto; font-family: var(--krust-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .opschart { flex: 1; min-height: 120px; }
+  .chart { flex: 1; min-height: 0; }
+
+  .colls { flex: 1.4; min-height: 130px; border: 1px solid var(--krust-grid); border-radius: 9px; display: flex; flex-direction: column; overflow: hidden; }
+  .qh { display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: var(--pane); border-bottom: 1px solid var(--krust-grid); }
+  .qh b { font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--krust-muted); }
+  .qh label { color: var(--krust-muted); font-size: 11px; display: flex; gap: 4px; align-items: center; white-space: nowrap; }
+  .qh input[type=search] { height: 22px; border-radius: 5px; border: 1px solid var(--krust-grid); background: transparent; color: var(--krust-fg); padding: 0 7px; outline: none; font: 11px var(--krust-mono); width: 150px; }
+  .qh input[type=search]:focus { border-color: var(--krust-accent); }
+  .tbody { flex: 1; min-height: 0; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font: 11px var(--krust-mono); }
+  th { text-align: left; color: var(--krust-muted); font: 600 9.5px var(--krust-font); text-transform: uppercase; letter-spacing: .04em; position: sticky; top: 0; background: var(--krust-bg); padding: 5px 8px; border-bottom: 1px solid var(--krust-grid); z-index: 1; white-space: nowrap; cursor: pointer; }
+  th:hover { color: var(--krust-fg); }
+  th.sorted { color: var(--krust-fg); }
+  th.sorted::after { content: ' ▾'; } th.sorted.asc::after { content: ' ▴'; }
+  td { padding: 4px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+  tbody tr:hover td { background: var(--hover); }
+  td.n, th.n { text-align: right; }
+  .db { color: var(--krust-muted); }
+  .delta { font-size: 10px; margin-left: 5px; }
+  .up { color: var(--green); } .down { color: var(--red); }
+  .flash td.docs { animation: flash 1.4s ease-out; }
+  @keyframes flash { from { background: color-mix(in srgb, var(--green) 25%, transparent); } }
+  .bar { display: inline-block; height: 6px; border-radius: 3px; background: var(--krust-accent); vertical-align: middle; margin-right: 6px; opacity: .8; }
+  svg.spark { vertical-align: middle; }
+  .muted { color: var(--krust-muted); }
+  .empty { color: var(--krust-muted); padding: 22px; text-align: center; }
+</style></head>
+<body>
+  <header>
+    <h1><span class="dot live" id="dot"></span>MongoDB live</h1>
+    <span class="sub" id="sub">connecting…</span>
+    <span class="sp"></span>
+    <select id="every" title="Poll interval for operations"><option value="2">2 s</option><option value="5" selected>5 s</option><option value="10">10 s</option></select>
+    <select id="win" title="Chart window"><option value="120">2 min</option><option value="300" selected>5 min</option><option value="900">15 min</option></select>
+    <button class="btn" id="pause" title="Pause / resume (P)">❚❚</button>
+  </header>
+  <div id="error"></div>
+
+  <div class="heroes">
+    <div class="hero" title="Operations per second from serverStatus opcounters, minus the commands this widget sends">
+      <div class="k"><span>Operations / s</span><span id="ops-peak"></span></div>
+      <div class="v" id="ops">–</div>
+      <div class="chips" id="chips"></div>
+    </div>
+    <div class="hero"><div class="k"><span>Documents</span></div><div class="v" id="docs">–</div><div class="d" id="docs-d"></div></div>
+    <div class="hero"><div class="k"><span>Collections</span></div><div class="v" id="colls">–</div><div class="d" id="colls-d"></div></div>
+    <div class="hero" title="Average latency over the last interval, from serverStatus opLatencies"><div class="k"><span>Latency</span></div><div class="v" id="lat">–</div><div class="d" id="lat-d"></div></div>
+  </div>
+
+  <div class="card opschart">
+    <div class="ch"><b>Operations / s by type</b><span class="muted">click a type above to hide it</span><span class="hv" id="hv"></span></div>
+    <div class="chart" id="chart"></div>
+  </div>
+
+  <div class="colls">
+    <div class="qh"><b>Collections</b><span class="sub" id="c-sub"></span><span class="sp"></span>
+      <input type="search" id="filter" placeholder="Filter" spellcheck="false">
+      <label title="Show the admin, config and local databases"><input type="checkbox" id="sysdb"> system DBs</label></div>
+    <div class="tbody" id="tbody"><div class="empty">Loading collections…</div></div>
+  </div>
+
+<script>
+// Needs: a Krust MongoDB connection (plugin "mongodb"). Reads serverStatus, top, listDatabases,
+// listCollections and $collStats only. top runs on a mongod only: through a mongos, the per-collection
+// operations stay empty and the rest works.
+// Defaults are the test lab's (widget-dev/lab). Values Krust fills in from widget.json's params come last.
+const CONFIG = {
+  connection: 'krust-lab-mongo-widget-lab',   // the lab's mongodb://mongodb.widget-lab.svc.cluster.local:27017/shop
+  collEvery: 30,          // seconds between document-count refreshes: one $collStats per collection each time
+  maxCollections: 100,    // collections measured at most per refresh
+  sparkPoints: 30,        // document-count samples kept per collection
+  ...((window.krust && krust.config) || {}),
+};
+
+(async () => {
+  await krust.ready;
+  const $ = id => document.getElementById(id);
+  const T = () => krust.theme;
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const N = v => v == null ? null : typeof v === 'object' ? +(v.$numberLong ?? v.$numberDouble ?? v.$numberInt ?? v.$numberDecimal ?? NaN) : +v;
+  const num = v => v == null || isNaN(v) ? '–' : Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : Math.abs(v) >= 1e4 ? (v / 1e3).toFixed(1) + 'k' : Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
+  const int = v => v == null || isNaN(v) ? '–' : Math.round(v).toLocaleString('en-US');
+  const bytes = v => { if (v == null || isNaN(v)) return '–'; const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB']; let i = 0; while (Math.abs(v) >= 1024 && i < u.length - 1) { v /= 1024; i++; } return (i ? v.toFixed(v < 10 ? 1 : 0) : Math.round(v)) + ' ' + u[i]; };
+  const ms = v => v == null || isNaN(v) ? '–' : v >= 100 ? Math.round(v) + ' ms' : v >= 1 ? v.toFixed(1) + ' ms' : v.toFixed(2) + ' ms';
+  const dur = s => { s = Math.max(0, Math.round(s)); if (s < 3600) return Math.floor(s / 60) + 'm'; if (s < 86400) return Math.floor(s / 3600) + 'h ' + Math.floor(s % 3600 / 60) + 'm'; return Math.floor(s / 86400) + 'd ' + Math.floor(s % 86400 / 3600) + 'h'; };
+  const conn = CONFIG.connection;
+  const SYSDB = new Set(['admin', 'config', 'local']);
+
+  let own = 0;
+  async function mongo(command, database) {
+    own++;   // every call is one command in serverStatus opcounters (auth handshakes are not counted)
+    const r = await krust.call('krust_plugin__mongodb__command', { command: JSON.stringify(command), target: conn, ...(database ? { database } : {}) });
+    if (typeof r === 'string') throw new Error(r);
+    if (r && r.error) throw new Error(typeof r.error === 'string' ? r.error : JSON.stringify(r.error));
+    return r;
+  }
+  // serverStatus without the big sections: what's left is opcounters, opLatencies, connections and identity.
+  const SS = { serverStatus: 1 };
+  for (const k of ['asserts', 'batchedDeletes', 'catalogStats', 'changeStreamPreImages', 'collectionCatalog', 'electionMetrics', 'extra_info', 'featureCompatibilityVersion', 'fle', 'globalLock', 'indexBuilds', 'indexBulkBuilder', 'indexStats', 'internalTransactions', 'network', 'opWorkingTime', 'oplogTruncationThread', 'profiler', 'querySettings', 'queues', 'readConcernCounters', 'recoveryOplogApplier', 'scramCache', 'searchTaskExecutorMetrics', 'security', 'shardSplits', 'tenantMigrations', 'trafficRecording', 'transportSecurity', 'twoPhaseCommitCoordinator', 'repl', 'metrics', 'locks', 'wiredTiger', 'tcmalloc', 'transactions', 'storageEngine', 'flowControl', 'logicalSessionRecordCache', 'mirroredReads', 'health', 'opcountersRepl', 'service']) SS[k] = 0;
+
+  // ---- ops chart ------------------------------------------------------------------------------
+  const TYPES = [['query', 1], ['getmore', 2], ['insert', 3], ['update', 4], ['delete', 6], ['command', 5]];
+  const hidden = new Set();
+  const H = { t: [] }; TYPES.forEach(([k]) => H[k] = []);
+  let lastT = Date.now() / 1000, plot = null;
+  const col = i => T()['--krust-series-' + i];
+  const sizeOf = el => ({ width: Math.max(100, el.clientWidth), height: Math.max(60, el.clientHeight) });
+  function makePlot() {
+    const th = T(), mono = th['--krust-mono'] || 'monospace', el = $('chart');
+    const ax = { stroke: th['--krust-muted'], grid: { stroke: th['--krust-grid'], width: 1 }, ticks: { show: false }, font: `10px ${mono}` };
+    if (plot) plot.destroy();
+    plot = new uPlot({
+      ...sizeOf(el), legend: { show: false }, padding: [6, 6, 0, 0],
+      cursor: { drag: { x: false, y: false }, points: { size: 5 } },
+      scales: { x: { time: true, range: () => [lastT - +$('win').value, lastT] }, y: { range: (u, mn, mx) => [0, Math.max(2, (mx || 0) * 1.2)] } },
+      axes: [{ ...ax, space: 80, values: (u, v) => v.map(t => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })) }, { ...ax, size: 40, values: (u, v) => v.map(num) }],
+      series: [{}, ...TYPES.map(([k, c]) => ({ label: k, stroke: col(c), width: 1.6, points: { show: false }, show: !hidden.has(k) }))],
+      hooks: { setCursor: [u => { const i = u.cursor.idx; $('hv').textContent = i == null || u.data[0][i] == null ? '' : new Date(u.data[0][i] * 1000).toLocaleTimeString() + ' · ' + TYPES.map(([k], j) => [k, u.data[j + 1][i]]).filter(([k, v]) => v && !hidden.has(k)).map(([k, v]) => `${k} ${num(v)}`).join(' · ') || 'idle'; }] },
+    }, [H.t, ...TYPES.map(([k]) => H[k])], $('chart'));
+  }
+  new ResizeObserver(() => plot && plot.setSize(sizeOf($('chart')))).observe($('chart'));
+  $('chips').addEventListener('click', e => { const s = e.target.closest('[data-k]'); if (!s) return; const k = s.dataset.k; hidden.has(k) ? hidden.delete(k) : hidden.add(k); TYPES.forEach(([t], j) => plot && plot.setSeries(j + 1, { show: !hidden.has(t) })); renderChips(); });
+  let lastRates = null;
+  function renderChips() {
+    $('chips').innerHTML = TYPES.map(([k, c]) => `<span data-k="${k}" class="${hidden.has(k) ? 'off' : ''}"><i style="background:var(--krust-series-${c})"></i><b>${lastRates ? num(lastRates[k]) : '–'}</b> ${k}</span>`).join('');
+  }
+  renderChips();
+
+  // ---- server polling (ops) -------------------------------------------------------------------
+  let prev = null, paused = false, timer = null, inflight = false, server = null;
+  const errs = {};
+  const showErr = () => { const m = Object.values(errs).join(' · '); $('error').textContent = m; $('dot').className = 'dot ' + (m ? 'bad' : paused ? 'paused' : 'live'); };
+  let topPrev = null, nsRates = new Map(), ownNs = new Map();   // ns -> own $collStats calls since the last top sample
+  // top runs on a mongod only. When it fails (a mongos, or no privilege), the rest of the widget keeps working,
+  // the per-collection operations stay empty, and top is tried again a minute later.
+  let topRetryAt = 0, topNote = '';
+
+  async function poll() {
+    timer = null;
+    if (paused || inflight) return;
+    inflight = true;
+    try {
+      const askTop = Date.now() >= topRetryAt;
+      const [ssR, topR] = await Promise.allSettled([mongo(SS, 'admin'), askTop ? mongo({ top: 1 }, 'admin') : Promise.resolve(null)]);
+      if (ssR.status === 'rejected') throw ssR.reason;
+      const ss = ssR.value, top = topR.status === 'fulfilled' ? topR.value : null;
+      if (topR.status === 'rejected') {
+        const why = (topR.reason && (topR.reason.message || topR.reason.code)) || String(topR.reason);
+        topNote = `per-collection ops unavailable (top: ${why})`;
+        topRetryAt = Date.now() + 60000; topPrev = null; nsRates = new Map(); ownNs = new Map();
+      } else if (top) topNote = '';
+      const r = ss.reply, t = Date.now() / 1000;
+      server = { version: r.version, host: r.host, uptime: N(r.uptime), node: ss.node, via: ss.via };
+      const s = { t, own, oc: Object.fromEntries(TYPES.map(([k]) => [k, N(r.opcounters?.[k]) || 0])), lat: r.opLatencies };
+      if (prev && TYPES.every(([k]) => s.oc[k] >= prev.oc[k])) {
+        const dt = (t - prev.t);
+        const rates = {};
+        for (const [k] of TYPES) rates[k] = (s.oc[k] - prev.oc[k]) / dt;
+        rates.command = Math.max(0, (s.oc.command - prev.oc.command) - (s.own - prev.own)) / dt;
+        H.t.push(t); for (const [k] of TYPES) H[k].push(rates[k]);
+        lastRates = rates;
+        const lat = k => { const a = N(s.lat?.[k]?.ops) - N(prev.lat?.[k]?.ops), b = N(s.lat?.[k]?.latency) - N(prev.lat?.[k]?.latency); return a > 0 ? b / a / 1000 : null; };
+        const lr = lat('reads'), lw = lat('writes'), lc = lat('commands');
+        $('lat').textContent = lr != null ? ms(lr) : lw != null ? ms(lw) : '–';
+        $('lat-d').textContent = `reads ${ms(lr)} · writes ${ms(lw)} · cmds ${ms(lc)}`;
+      } else if (prev) { for (const k in H) H[k].length = 0; }   // counters went back: server restarted
+      while (H.t.length && H.t[0] < t - 900) for (const k in H) H[k].shift();
+      prev = s; lastT = t;
+
+      // Per-collection ops from top (deltas), less this widget's own $collStats calls.
+      const tt = top?.reply?.totals || {};
+      if (top && topPrev) {
+        const dt = t - topPrev.t; nsRates = new Map();
+        for (const [ns, v] of Object.entries(tt)) {
+          if (ns === 'note' || !topPrev.v[ns]) continue;
+          const p = topPrev.v[ns], d = k => (N(v[k]?.count) || 0) - (N(p[k]?.count) || 0), dtm = k => (N(v[k]?.time) || 0) - (N(p[k]?.time) || 0);
+          const reads = d('queries') + d('getmore'), writes = d('insert') + d('update') + d('remove');
+          const total = Math.max(0, d('total') - (ownNs.get(ns) || 0)), cmds = Math.max(0, d('commands') - (ownNs.get(ns) || 0));
+          nsRates.set(ns, { total: total / dt, reads: reads / dt, writes: writes / dt, cmds: cmds / dt, lat: d('total') > 0 ? dtm('total') / d('total') / 1000 : null });
+        }
+      }
+      if (top) { topPrev = { t, v: tt }; ownNs = new Map(); }
+
+      const win = +$('win').value, from = H.t.findIndex(x => x >= t - win);
+      const tot = i => TYPES.reduce((a, [k]) => a + H[k][i], 0);
+      const totals = from < 0 ? [] : H.t.slice(from).map((_, i) => tot(from + i));
+      const cur = H.t.length ? tot(H.t.length - 1) : null, peak = totals.length ? Math.max(...totals) : null;
+      $('ops').textContent = num(cur);
+      $('ops-peak').textContent = peak != null ? `peak ${num(peak)}` : '';
+      renderChips();
+      $('sub').textContent = `${conn} · MongoDB ${server.version} · ${server.node} · ${r.connections?.current ?? '?'} conns · up ${dur(server.uptime)}`;
+      if (!plot) makePlot(); else plot.setData([H.t, ...TYPES.map(([k]) => H[k])]);
+      renderTable();
+      delete errs.poll;
+      report(cur, peak);
+    } catch (e) { errs.poll = 'serverStatus: ' + ((e && (e.message || e.code)) || e); }
+    finally { inflight = false; showErr(); schedule(); }
+  }
+  function schedule() { clearTimeout(timer); if (!paused) timer = setTimeout(poll, +$('every').value * 1000); }
+
+  // ---- collections ----------------------------------------------------------------------------
+  let colls = [];                   // [{ ns, db, name, count, size, storage, avg, nidx, idxSize, type }]
+  const hist = new Map();           // ns -> [[t, count], ...]
+  let collAt = 0, collBusy = false, flashNs = new Set();
+  async function refreshCollections() {
+    if (collBusy || paused) return;
+    collBusy = true;
+    try {
+      const dbs = (await mongo({ listDatabases: 1, nameOnly: true }, 'admin')).reply.databases.map(d => d.name).filter(d => $('sysdb').checked || !SYSDB.has(d));
+      const out = [];
+      for (const db of dbs) {
+        const cl = (await mongo({ listCollections: 1, nameOnly: true, authorizedCollections: true }, db)).documents || [];
+        for (const c of cl) if ((c.type ?? 'collection') === 'collection' || c.type === 'timeseries') out.push({ db, name: c.name, type: c.type || 'collection', ns: db + '.' + c.name });
+        for (const c of cl) if (c.type === 'view') out.push({ db, name: c.name, type: 'view', ns: db + '.' + c.name });
+      }
+      const measured = out.filter(c => c.type !== 'view').slice(0, CONFIG.maxCollections);
+      const t = Date.now() / 1000;
+      // A few at a time, so a database with many collections doesn't burst.
+      for (let i = 0; i < measured.length; i += 6) {
+        await Promise.all(measured.slice(i, i + 6).map(async c => {
+          try {
+            ownNs.set(c.ns, (ownNs.get(c.ns) || 0) + 1);
+            const d = (await mongo({ aggregate: c.name, pipeline: [{ $collStats: { storageStats: {} } }, { $project: { 'storageStats.count': 1, 'storageStats.size': 1, 'storageStats.avgObjSize': 1, 'storageStats.storageSize': 1, 'storageStats.nindexes': 1, 'storageStats.totalIndexSize': 1, 'storageStats.capped': 1 } }], cursor: {} }, c.db)).documents?.[0]?.storageStats || {};
+            c.count = N(d.count); c.size = N(d.size); c.storage = N(d.storageSize); c.avg = N(d.avgObjSize); c.nidx = N(d.nindexes); c.idxSize = N(d.totalIndexSize); c.capped = d.capped;
+            const h = hist.get(c.ns) || [];
+            if (h.length && h[h.length - 1][1] !== c.count) flashNs.add(c.ns);
+            h.push([t, c.count]); while (h.length > CONFIG.sparkPoints) h.shift();
+            hist.set(c.ns, h);
+          } catch (e) { c.err = (e && e.message) || String(e); }
+        }));
+      }
+      colls = out; collAt = t;
+      delete errs.coll;
+      renderTable();
+    } catch (e) { errs.coll = 'collections: ' + ((e && (e.message || e.code)) || e); showErr(); }
+    finally { collBusy = false; }
+  }
+  setInterval(refreshCollections, CONFIG.collEvery * 1000);
+
+  let sortKey = 'count', sortAsc = false;
+  const COLS = [
+    ['ns', 'Collection', ''], ['count', 'Documents', 'n'], ['trend', 'Trend', ''], ['rate', 'Docs / min', 'n'], ['ops', 'Ops / s', 'n'],
+    ['reads', 'Reads / s', 'n'], ['writes', 'Writes / s', 'n'], ['lat', 'Latency', 'n'], ['size', 'Data', 'n'], ['avg', 'Avg doc', 'n'], ['nidx', 'Indexes', 'n'],
+  ];
+  function spark(h) {
+    if (!h || h.length < 2) return '<span class="muted">—</span>';
+    const w = 70, ht = 16, ys = h.map(p => p[1]), mn = Math.min(...ys), mx = Math.max(...ys), span = mx - mn || 1;
+    const pts = h.map((p, i) => `${(i / (h.length - 1) * w).toFixed(1)},${(ht - 2 - (p[1] - mn) / span * (ht - 4)).toFixed(1)}`).join(' ');
+    const up = ys[ys.length - 1] >= ys[0];
+    return `<svg class="spark" width="${w}" height="${ht}"><polyline points="${pts}" fill="none" stroke="${mx === mn ? 'var(--krust-muted)' : up ? 'var(--green)' : 'var(--red)'}" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
+  }
+  function rowData(c) {
+    const h = hist.get(c.ns), r = nsRates.get(c.ns) || {};
+    let rate = null, delta = null;
+    if (h && h.length >= 2) { const a = h[0], b = h[h.length - 1]; rate = b[0] > a[0] ? (b[1] - a[1]) / (b[0] - a[0]) * 60 : null; delta = b[1] - h[h.length - 2][1]; }
+    return { ...c, rate, delta, ops: r.total, reads: r.reads, writes: r.writes, lat: r.lat, trend: rate };
+  }
+  function renderTable() {
+    const f = $('filter').value.trim().toLowerCase();
+    const rows = colls.map(rowData).filter(c => !f || c.ns.toLowerCase().includes(f));
+    rows.sort((a, b) => {
+      const x = a[sortKey], y = b[sortKey];
+      const c = typeof x === 'string' || typeof y === 'string' ? String(x ?? '').localeCompare(String(y ?? ''), undefined, { numeric: true }) : (x ?? -Infinity) - (y ?? -Infinity);
+      return sortAsc ? c : -c;
+    });
+    const real = colls.filter(c => c.type !== 'view');
+    const totalDocs = real.reduce((a, c) => a + (c.count || 0), 0), totalSize = real.reduce((a, c) => a + (c.size || 0), 0);
+    const dbs = new Set(real.map(c => c.db));
+    $('docs').textContent = colls.length ? int(totalDocs) : '–';
+    const allRate = real.reduce((a, c) => a + (rowData(c).rate || 0), 0);
+    $('docs-d').innerHTML = colls.length ? `${bytes(totalSize)} data · <span class="${allRate > 0 ? 'up' : allRate < 0 ? 'down' : ''}">${allRate > 0 ? '+' : ''}${num(allRate)}/min</span>` : '';
+    $('colls').textContent = colls.length ? real.length : '–';
+    $('colls-d').textContent = colls.length ? `in ${dbs.size} database${dbs.size === 1 ? '' : 's'}${colls.length > real.length ? ` · ${colls.length - real.length} views` : ''}` : '';
+    $('c-sub').textContent = (collAt ? `counts every ${CONFIG.collEvery}s · updated ${new Date(collAt * 1000).toLocaleTimeString()}` : '') + (topNote ? ` · ${topNote}` : '');
+    if (!colls.length) { $('tbody').innerHTML = `<div class="empty">${collAt ? 'No collections.' : 'Loading collections…'}</div>`; return; }
+    const maxDocs = Math.max(1, ...rows.map(c => c.count || 0));
+    let html = `<table><thead><tr>${COLS.map(([k, l, cls]) => `<th data-k="${k}" class="${cls}${sortKey === k ? ' sorted' + (sortAsc ? ' asc' : '') : ''}">${l}</th>`).join('')}</tr></thead><tbody>`;
+    for (const c of rows) {
+      const view = c.type === 'view';
+      const d = c.delta ? `<span class="delta ${c.delta > 0 ? 'up' : 'down'}">${c.delta > 0 ? '+' : ''}${int(c.delta)}</span>` : '';
+      html += `<tr class="${flashNs.has(c.ns) ? 'flash' : ''}" title="${esc(c.ns)}${c.err ? ' · ' + esc(c.err) : ''}">
+        <td><span class="db">${esc(c.db)}.</span>${esc(c.name)}${view ? ' <span class="muted">(view)</span>' : c.capped ? ' <span class="muted">(capped)</span>' : ''}</td>
+        <td class="n docs">${view ? '–' : `<span class="bar" style="width:${Math.round(40 * (c.count || 0) / maxDocs)}px"></span>${int(c.count)}${d}`}</td>
+        <td>${view ? '' : spark(hist.get(c.ns))}</td>
+        <td class="n ${c.rate > 0 ? 'up' : c.rate < 0 ? 'down' : 'muted'}">${c.rate == null ? '–' : (c.rate > 0 ? '+' : '') + num(c.rate)}</td>
+        <td class="n">${c.ops == null ? '–' : num(c.ops)}</td>
+        <td class="n">${c.reads == null ? '–' : num(c.reads)}</td>
+        <td class="n">${c.writes == null ? '–' : num(c.writes)}</td>
+        <td class="n">${c.lat == null ? '<span class="muted">–</span>' : ms(c.lat)}</td>
+        <td class="n">${bytes(c.size)}</td><td class="n">${bytes(c.avg)}</td><td class="n">${c.nidx ?? '–'}</td></tr>`;
+    }
+    const st = $('tbody').scrollTop;
+    $('tbody').innerHTML = html + '</tbody></table>';
+    $('tbody').scrollTop = st;
+    flashNs = new Set();
+  }
+  $('tbody').addEventListener('click', e => { const th = e.target.closest('th[data-k]'); if (!th) return; const k = th.dataset.k === 'ns' ? 'ns' : th.dataset.k; if (sortKey === k) sortAsc = !sortAsc; else { sortKey = k; sortAsc = k === 'ns'; } renderTable(); });
+  $('filter').oninput = renderTable;
+  $('sysdb').onchange = () => { refreshCollections(); };
+
+  function report(cur, peak) {
+    const real = colls.filter(c => c.type !== 'view');
+    const docs = real.reduce((a, c) => a + (c.count || 0), 0);
+    krust.report({ text: `MongoDB ${conn}: ${cur == null ? 'ops measuring' : num(cur) + ' ops/s'}${peak != null ? ` (peak ${num(peak)})` : ''}; ${real.length} collections, ${int(docs)} documents` +
+      (real.length ? ': ' + real.slice().sort((a, b) => (b.count || 0) - (a.count || 0)).slice(0, 5).map(c => `${c.ns} ${int(c.count)}`).join(', ') : '') });
+  }
+
+  $('every').onchange = schedule;
+  $('win').onchange = () => plot && plot.setData([H.t, ...TYPES.map(([k]) => H[k])]);
+  $('pause').onclick = () => {
+    paused = !paused; $('pause').textContent = paused ? '▶' : '❚❚'; $('pause').classList.toggle('on', paused); showErr();
+    if (paused) clearTimeout(timer); else { prev = null; topPrev = null; poll(); }
+  };
+  addEventListener('keydown', e => { if (e.key.toLowerCase() === 'p' && !e.metaKey && !e.ctrlKey && !/INPUT|SELECT/.test(document.activeElement.tagName)) $('pause').click(); });
+  krust.onThemeChange(() => { makePlot(); renderChips(); });
+
+  poll();
+  refreshCollections();
+})();
+</script>
+</body></html>

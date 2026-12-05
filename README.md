@@ -91,6 +91,13 @@ Krust is designed for Mac-first DevOps and SRE workflows where a GUI should feel
 - **AI agent**: bring your own model provider; cluster changes always need your explicit approval. Extend it with [official plugins](plugins/krust-official).
 - **K9r terminal preview**: terminal-native Kubernetes navigation powered by the same product family.
 
+## Widgets
+
+Claude Code in Krust can build widgets: live charts, tables and dashboards of a cluster,
+with data from Prometheus, the Kubernetes API and the databases connected in Krust. The
+[widget library](widgets/) holds widgets anyone can install, and you can add your own:
+see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Why Teams Try Krust
 
 Krust is for teams and individual engineers who like the speed of terminal tools but still want a visual workspace during production work.
@@ -140,6 +147,7 @@ It is for:
 - Requesting features
 - Asking setup and usage questions
 - Following roadmap and changelog updates
+- Sharing widgets in the [widget library](widgets/)
 
 It is not for:
 

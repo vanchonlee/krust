@@ -1,0 +1,267 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="_lib/uPlot.min.css">
+<script src="_lib/uPlot.iife.min.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; color: var(--krust-fg); font: 12px var(--krust-font); overflow: hidden; }
+  body { display: flex; flex-direction: column; padding: 10px 12px; box-sizing: border-box; gap: 8px; -webkit-user-select: none; user-select: none; cursor: default; }
+  * { box-sizing: border-box; }
+  header { display: flex; align-items: center; gap: 8px; }
+  h1 { font-size: 14px; margin: 0; }
+  .sub { color: var(--krust-muted); font: 11px var(--krust-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sp { flex: 1; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #6fd08c; display: inline-block; animation: pulse 1.6s ease-in-out infinite; flex: none; }
+  .dot.bad { background: #ff8a84; animation: none; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  select { font: 11px var(--krust-font); color: var(--krust-fg); background: color-mix(in srgb, var(--krust-fg) 6%, transparent); border: 1px solid transparent; border-radius: 6px; height: 22px; padding: 0 6px; outline: none; }
+  select:focus { border-color: var(--krust-accent); }
+  select option { background: var(--krust-bg); }
+  #error { color: #ff8a84; font: 11px var(--krust-mono); }
+  #error:empty { display: none; }
+
+  .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+  .tile { border: 1px solid var(--krust-grid); border-radius: 8px; padding: 6px 10px; background: color-mix(in srgb, var(--krust-fg) 3%, transparent); min-width: 0; }
+  .tile .k { color: var(--krust-muted); font-size: 9.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+  .tile .v { font: 600 18px var(--krust-mono); white-space: nowrap; }
+  .tile .d { color: var(--krust-muted); font: 10px var(--krust-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .nodes { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; overflow: auto; max-height: 46%; flex: none; padding: 1px; }
+  .node { border: 1px solid var(--krust-grid); border-radius: 9px; padding: 8px 11px 9px; background: color-mix(in srgb, var(--krust-fg) 3%, transparent); transition: border-color .15s, background .15s; }
+  .node:hover { background: color-mix(in srgb, var(--krust-fg) 6%, transparent); }
+  .node.focus { border-color: var(--krust-accent); box-shadow: 0 0 0 1px var(--krust-accent) inset; }
+  .nh { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; }
+  .nh .sw { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+  .nh .name { font: 600 12.5px var(--krust-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+  .pill { font: 600 9px var(--krust-font); letter-spacing: .04em; text-transform: uppercase; border-radius: 4px; padding: 2px 6px; white-space: nowrap; }
+  .pill.ok { color: #6fd08c; background: color-mix(in srgb, #6fd08c 15%, transparent); }
+  .pill.warn { color: #f5c26b; background: color-mix(in srgb, #f5c26b 15%, transparent); }
+  .pill.bad { color: #ff8a84; background: color-mix(in srgb, #ff8a84 15%, transparent); }
+  .pill.mute { color: var(--krust-muted); background: color-mix(in srgb, var(--krust-fg) 8%, transparent); }
+  .metric { margin-top: 5px; }
+  .ml { display: flex; align-items: baseline; gap: 6px; font-size: 11px; }
+  .ml .lab { color: var(--krust-muted); font-size: 9.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; width: 30px; }
+  .ml .pct { font: 600 13px var(--krust-mono); }
+  .ml .abs { color: var(--krust-muted); font: 10.5px var(--krust-mono); margin-left: auto; white-space: nowrap; }
+  .bar { position: relative; height: 7px; border-radius: 4px; background: color-mix(in srgb, var(--krust-fg) 9%, transparent); margin-top: 3px; overflow: visible; }
+  .bar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; transition: width .6s ease, background .3s; }
+  .bar .req { position: absolute; top: -3px; bottom: -3px; width: 2px; border-radius: 1px; background: var(--krust-fg); opacity: .55; transition: left .6s ease; }
+  .foot { display: flex; gap: 10px; margin-top: 6px; color: var(--krust-muted); font: 10px var(--krust-mono); }
+
+  .charts { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; }
+  .card { border: 1px solid var(--krust-grid); border-radius: 9px; padding: 6px 10px 4px; display: flex; flex-direction: column; min-height: 120px; min-width: 0; }
+  .card .ch { display: flex; gap: 8px; align-items: baseline; }
+  .card .ch b { color: var(--krust-muted); font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; }
+  .card .ch span { margin-left: auto; color: var(--krust-muted); font: 10.5px var(--krust-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chart { flex: 1; min-height: 0; }
+  .legend-note { color: var(--krust-muted); font-size: 10px; }
+  .legend-note i { display: inline-block; width: 2px; height: 9px; background: var(--krust-fg); opacity: .55; vertical-align: middle; margin: 0 3px 0 0; }
+</style></head>
+<body>
+  <header>
+    <h1>Node health</h1>
+    <span class="dot" id="dot"></span>
+    <span class="sub" id="sub">loading…</span>
+    <span class="sp"></span>
+    <span class="legend-note"><i></i>requests</span>
+    <select id="range" title="Chart range"><option value="900">15 min</option><option value="3600" selected>1 h</option><option value="21600">6 h</option><option value="86400">24 h</option></select>
+  </header>
+  <div id="error"></div>
+  <div class="summary">
+    <div class="tile"><div class="k">Nodes</div><div class="v" id="t-nodes">–</div><div class="d" id="t-nodes-d"></div></div>
+    <div class="tile"><div class="k">Cluster CPU</div><div class="v" id="t-cpu">–</div><div class="d" id="t-cpu-d"></div></div>
+    <div class="tile"><div class="k">Cluster memory</div><div class="v" id="t-mem">–</div><div class="d" id="t-mem-d"></div></div>
+    <div class="tile"><div class="k">Busiest node</div><div class="v" id="t-hot" style="font-size:14px;padding-top:3px">–</div><div class="d" id="t-hot-d"></div></div>
+  </div>
+  <div class="nodes" id="nodes"></div>
+  <div class="charts">
+    <div class="card"><div class="ch"><b>CPU %</b><span id="h-cpu"></span></div><div class="chart" id="c-cpu"></div></div>
+    <div class="card"><div class="ch"><b>Memory %</b><span id="h-mem"></span></div><div class="chart" id="c-mem"></div></div>
+  </div>
+<script>
+// Needs: Prometheus with node-exporter (node_cpu_seconds_total, node_memory_*, node_load1, node_uname_info) and
+// kube-state-metrics 2 or later (kube_node_*, kube_pod_*) for status and requests. Reads only from Prometheus.
+// Defaults: the cluster's Prometheus from Krust Settings. Values Krust fills in from widget.json's params come last.
+const CONFIG = {
+  // Where Prometheus is, as krust.prometheus takes it: { kubernetes_service: { namespace, service, port } }
+  // or { endpoint }. null: the cluster's Prometheus from Krust Settings.
+  prometheus: null,
+  // The label of node-exporter series that names the node: "node" with the prometheus Helm chart,
+  // "instance" with kube-prometheus. Check with: count by (node) (node_uname_info). When its values are
+  // not node names (an address such as 192.0.2.15:9100), the widget matches them to kube-state-metrics' nodes
+  // through node_uname_info and kube_node_info.
+  nodeLabel: 'node',
+  rate: '2m',             // rate window for CPU
+  refresh: '15s',
+  warn: 75, crit: 90,     // % thresholds for colouring
+  ...((window.krust && krust.config) || {}),
+};
+
+(async () => {
+  await krust.ready;
+  const $ = id => document.getElementById(id);
+  const T = () => krust.theme;
+  const target = CONFIG.prometheus, L = CONFIG.nodeLabel, R = CONFIG.rate;
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const gib = b => b == null ? '–' : (b / 1073741824).toFixed(b >= 107374182400 ? 0 : 1);
+  const pct = v => v == null || isNaN(v) ? '–' : (v < 10 ? v.toFixed(1) : Math.round(v)) + '%';
+  const cores = v => v == null ? '–' : v >= 10 ? v.toFixed(1) : v.toFixed(2);
+  const level = v => v >= CONFIG.crit ? '#ff8a84' : v >= CONFIG.warn ? '#f5c26b' : null;
+
+  // ---- instant data -------------------------------------------------------------------------------
+  const Q = {
+    cpu:     `100 * (1 - avg by (${L}) (rate(node_cpu_seconds_total{mode="idle"}[${R}])))`,
+    cores:   `count by (${L}) (node_cpu_seconds_total{mode="idle"})`,
+    memUsed: `sum by (${L}) (node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes)`,
+    memTot:  `sum by (${L}) (node_memory_MemTotal_bytes)`,
+    load:    `max by (${L}) (node_load1)`,
+    req:     `sum by (node, resource) (kube_pod_container_resource_requests{resource=~"cpu|memory"} * on (namespace, pod) group_left() (max by (namespace, pod) (kube_pod_status_phase{phase=~"Pending|Running"}) == 1))`,
+    alloc:   `sum by (node, resource) (kube_node_status_allocatable{resource=~"cpu|memory"})`,
+    cond:    `kube_node_status_condition{status="true"} == 1`,
+    unsched: `kube_node_spec_unschedulable == 1`,
+    pods:    `count by (node) (kube_pod_info{node!=""} * on (namespace, pod) group_left() (max by (namespace, pod) (kube_pod_status_phase{phase="Running"}) == 1))`,
+    // To match node-exporter's names to kube-state-metrics' when they differ.
+    uname:   `max by (${L}, nodename) (node_uname_info)`,
+    kinfo:   `max by (node, internal_ip) (kube_node_info)`,
+  };
+  const D = {};
+  const errs = {};
+  const showErr = () => { const m = Object.values(errs).filter(Boolean).join(' · '); $('error').textContent = m; $('dot').className = 'dot' + (m ? ' bad' : ''); };
+  let renderT = 0;
+  const renderSoon = () => { if (!renderT) renderT = requestAnimationFrame(() => { renderT = 0; render(); }); };
+  for (const [k, query] of Object.entries(Q)) {
+    krust.prometheus.query({ query, refresh: CONFIG.refresh, target },
+      data => { D[k] = data.result || []; delete errs[k]; showErr(); renderSoon(); },
+      e => { errs[k] = `${k}: ${e.message || e.code}`; showErr(); });
+  }
+  // node-exporter names a node by CONFIG.nodeLabel, kube-state-metrics by `node`. canon maps the first to the second:
+  // the same value when it is a node's name, else node_uname_info's nodename, else the node whose address it is.
+  let canon = v => v, canonKey = '';
+  function makeCanon() {
+    const kube = new Set(), byIp = new Map(), byKey = new Map();
+    for (const r of D.kinfo || []) { const n = r.metric.node; if (!n) continue; kube.add(n); if (r.metric.internal_ip) byIp.set(r.metric.internal_ip, n); }
+    for (const r of D.uname || []) { const k = r.metric[L], h = r.metric.nodename; if (k && h) byKey.set(k, h); }
+    const short = s => String(s).split('.')[0];
+    return v => {
+      if (v == null || !kube.size || kube.has(v)) return v;
+      const h = byKey.get(v);
+      if (h && kube.has(h)) return h;
+      if (h) for (const n of kube) if (short(n) === short(h)) return n;
+      return byIp.get(String(v).replace(/:\d+$/, '').replace(/^\[|\]$/g, '')) || v;
+    };
+  }
+  const byNode = (k, label = L) => { const m = new Map(); for (const r of D[k] || []) m.set(label === L ? canon(r.metric[label]) : r.metric[label], +r.value[1]); return m; };
+  const byNodeRes = (k, res) => { const m = new Map(); for (const r of D[k] || []) if (r.metric.resource === res) m.set(r.metric.node, +r.value[1]); return m; };
+
+  // Stable colour per node, shared by cards and charts.
+  const colorOf = new Map();
+  const color = n => { if (!colorOf.has(n)) colorOf.set(n, 'var(--krust-series-' + (colorOf.size % 8 + 1) + ')'); return colorOf.get(n); };
+  const colorJS = n => T()[color(n).slice(4, -1)];
+  let focus = null;
+
+  function render() {
+    canon = makeCanon();
+    const key = `${(D.kinfo || []).length}/${(D.uname || []).length}`;
+    if (key !== canonKey) { canonKey = key; Object.values(charts).forEach(draw); }
+    const cpu = byNode('cpu'), nc = byNode('cores'), mu = byNode('memUsed'), mt = byNode('memTot'), load = byNode('load'), pods = byNode('pods', 'node');
+    const rc = byNodeRes('req', 'cpu'), rm = byNodeRes('req', 'memory'), ac = byNodeRes('alloc', 'cpu'), am = byNodeRes('alloc', 'memory');
+    const conds = new Map(); for (const r of D.cond || []) { const n = r.metric.node; if (!conds.has(n)) conds.set(n, []); conds.get(n).push(r.metric.condition); }
+    const unsched = new Set((D.unsched || []).map(r => r.metric.node));
+    const names = [...new Set([...cpu.keys(), ...mt.keys(), ...am.keys()])].filter(Boolean).sort(new Intl.Collator(undefined, { numeric: true }).compare);
+    names.forEach(color);
+
+    let html = '', notReady = 0, sumCU = 0, sumC = 0, sumMU = 0, sumMT = 0, hot = null;
+    for (const n of names) {
+      const c = cpu.get(n), cn = nc.get(n), m = mu.get(n), t = mt.get(n);
+      const mp = m != null && t ? 100 * m / t : null;
+      const cr = rc.get(n) != null && ac.get(n) ? 100 * rc.get(n) / ac.get(n) : null;
+      const mr = rm.get(n) != null && am.get(n) ? 100 * rm.get(n) / am.get(n) : null;
+      const cs = conds.get(n) || [];
+      const ready = cs.includes('Ready');
+      const pressure = cs.filter(x => x !== 'Ready');
+      if (!ready && D.cond) notReady++;
+      if (c != null && cn) { sumCU += c / 100 * cn; sumC += cn; }
+      if (m != null && t) { sumMU += m; sumMT += t; }
+      const score = Math.max(c ?? 0, mp ?? 0);
+      if (!hot || score > hot.score) hot = { n, score, what: (c ?? 0) >= (mp ?? 0) ? 'CPU' : 'memory' };
+      const pills = [
+        D.cond ? `<span class="pill ${ready ? 'ok' : 'bad'}">${ready ? 'Ready' : 'Not ready'}</span>` : '',
+        ...pressure.map(p => `<span class="pill warn" title="${esc(p)}">${esc(p.replace('Pressure', ' pressure').replace('NetworkUnavailable', 'No network'))}</span>`),
+        unsched.has(n) ? '<span class="pill mute">Cordoned</span>' : '',
+      ].join('');
+      const bar = (v, req, title) => `<div class="bar" title="${esc(title)}"><div class="fill" style="width:${Math.min(100, v ?? 0)}%;background:${level(v ?? 0) || 'var(--krust-accent)'}"></div>${req != null ? `<div class="req" style="left:calc(${Math.min(100, req)}% - 1px)"></div>` : ''}</div>`;
+      html += `<div class="node${focus === n ? ' focus' : ''}" data-n="${esc(n)}" title="Click to highlight in the charts">
+        <div class="nh"><span class="sw" style="background:${color(n)}"></span><span class="name">${esc(n)}</span>${pills}</div>
+        <div class="metric"><div class="ml"><span class="lab">CPU</span><span class="pct" style="color:${level(c ?? 0) || 'inherit'}">${pct(c)}</span><span class="abs">${cores(c != null && cn ? c / 100 * cn : null)} / ${cn ?? '–'} cores${rc.get(n) != null ? ` · req ${cores(rc.get(n))}` : ''}</span></div>
+          ${bar(c, cr, `CPU used ${pct(c)}${cr != null ? ` · requested ${pct(cr)} of allocatable` : ''}`)}</div>
+        <div class="metric"><div class="ml"><span class="lab">Mem</span><span class="pct" style="color:${level(mp ?? 0) || 'inherit'}">${pct(mp)}</span><span class="abs">${gib(m)} / ${gib(t)} GiB${rm.get(n) != null ? ` · req ${gib(rm.get(n))}` : ''}</span></div>
+          ${bar(mp, mr, `Memory used ${pct(mp)}${mr != null ? ` · requested ${pct(mr)} of allocatable` : ''}`)}</div>
+        <div class="foot"><span>load ${load.get(n) != null ? load.get(n).toFixed(2) : '–'}</span>${pods.get(n) != null ? `<span>${pods.get(n)} pods</span>` : ''}${cr != null ? `<span>req ${pct(cr)} cpu · ${pct(mr)} mem</span>` : ''}</div>
+      </div>`;
+    }
+    $('nodes').innerHTML = html || '<div class="sub">No node-exporter series found.</div>';
+
+    const cpuAll = sumC ? 100 * sumCU / sumC : null, memAll = sumMT ? 100 * sumMU / sumMT : null;
+    $('t-nodes').textContent = names.length || '–';
+    $('t-nodes-d').textContent = D.cond ? (notReady ? `${notReady} not ready` : 'all ready') : '';
+    $('t-nodes-d').style.color = notReady ? '#ff8a84' : '';
+    $('t-cpu').textContent = pct(cpuAll); $('t-cpu').style.color = level(cpuAll ?? 0) || '';
+    $('t-cpu-d').textContent = sumC ? `${cores(sumCU)} of ${sumC} cores` : '';
+    $('t-mem').textContent = pct(memAll); $('t-mem').style.color = level(memAll ?? 0) || '';
+    $('t-mem-d').textContent = sumMT ? `${gib(sumMU)} of ${gib(sumMT)} GiB` : '';
+    $('t-hot').textContent = hot ? hot.n : '–';
+    $('t-hot-d').textContent = hot ? `${pct(hot.score)} ${hot.what}` : '';
+    $('sub').textContent = `${names.length} node${names.length === 1 ? '' : 's'} · every ${CONFIG.refresh}`;
+    krust.report({ text: `${names.length} node${names.length === 1 ? '' : 's'}${D.cond ? `, ${notReady ? notReady + ' not ready' : 'all ready'}` : ''}. CPU ${pct(cpuAll)} (${cores(sumCU)}/${sumC} cores), memory ${pct(memAll)} (${gib(sumMU)}/${gib(sumMT)} GiB). ` +
+      names.map(n => { const c = cpu.get(n), m = mu.get(n), t = mt.get(n); return `${n}: CPU ${pct(c)}, mem ${pct(m != null && t ? 100 * m / t : null)}`; }).join('; ') });
+    syncCharts();
+  }
+  $('nodes').addEventListener('click', e => { const el = e.target.closest('.node'); if (!el) return; focus = focus === el.dataset.n ? null : el.dataset.n; render(); });
+
+  // ---- history charts ---------------------------------------------------------------------------
+  const charts = {
+    cpu: { el: $('c-cpu'), hover: $('h-cpu'), query: Q.cpu, data: null, plot: null },
+    mem: { el: $('c-mem'), hover: $('h-mem'), query: `100 * (1 - sum by (${L}) (node_memory_MemAvailable_bytes) / sum by (${L}) (node_memory_MemTotal_bytes))`, data: null, plot: null },
+  };
+  const size = c => ({ width: Math.max(100, c.el.clientWidth), height: Math.max(60, c.el.clientHeight) });
+  function draw(c) {
+    if (!c.data) return;
+    const aligned = krust.prometheus.align(c.data, L), times = aligned.times;
+    const series = aligned.series.map(s => ({ ...s, label: canon(s.label) }));
+    const th = T(), mono = th['--krust-mono'] || 'monospace';
+    const ax = { stroke: th['--krust-muted'], grid: { stroke: th['--krust-grid'], width: 1 }, ticks: { show: false }, font: `10px ${mono}` };
+    const span = +$('range').value;
+    const opts = {
+      ...size(c), legend: { show: false }, padding: [6, 6, 0, 0],
+      cursor: { drag: { x: false, y: false }, points: { size: 5 } },
+      scales: { y: { range: (u, mn, mx) => [0, Math.max(10, Math.min(100, Math.ceil((mx || 0) * 1.15 / 10) * 10))] } },
+      axes: [{ ...ax, space: 80, values: (u, v) => v.map(t => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) },
+             { ...ax, size: 36, values: (u, v) => v.map(x => x + '%') }],
+      series: [{}, ...series.map(s => ({ label: s.label, stroke: colorJS(s.label), width: focus && focus !== s.label ? 1 : 1.75, alpha: focus && focus !== s.label ? 0.25 : 1, points: { show: false } }))],
+      hooks: { setCursor: [u => { const i = u.cursor.idx; if (i == null) { c.hover.textContent = ''; return; }
+        const vals = series.map((s, j) => [s.label, u.data[j + 1][i]]).filter(([, v]) => v != null).sort((a, b) => b[1] - a[1]);
+        c.hover.textContent = new Date(u.data[0][i] * 1000).toLocaleTimeString() + ' · ' + vals.slice(0, 3).map(([n, v]) => `${n} ${pct(v)}`).join(' · ') + (vals.length > 3 ? ` +${vals.length - 3}` : ''); }] },
+    };
+    if (c.plot) c.plot.destroy();
+    c.plot = new uPlot(opts, [times, ...series.map(s => s.values)], c.el);
+    series.forEach(s => color(s.label));
+  }
+  let lastFocus;
+  function syncCharts() { if (lastFocus !== focus) { lastFocus = focus; Object.values(charts).forEach(draw); } }
+  const subs = [];
+  function subscribe() {
+    subs.splice(0).forEach(s => s.close());
+    const span = +$('range').value;
+    const step = Math.max(15, Math.round(span / 240));
+    for (const c of Object.values(charts)) {
+      subs.push(krust.prometheus.queryRange({ query: c.query, range: span, step, refresh: CONFIG.refresh, target },
+        data => { c.data = data; delete errs['range-' + c.el.id]; showErr(); draw(c); },
+        e => { errs['range-' + c.el.id] = `${c.el.id}: ${e.message || e.code}`; showErr(); }));
+    }
+  }
+  $('range').onchange = subscribe;
+  subscribe();
+  for (const c of Object.values(charts)) new ResizeObserver(() => c.plot && c.plot.setSize(size(c))).observe(c.el);
+  krust.onThemeChange(() => { Object.values(charts).forEach(draw); render(); });
+})();
+</script>
+</body></html>

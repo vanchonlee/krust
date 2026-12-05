@@ -1,0 +1,19 @@
+{
+  "title": "Node health",
+  "description": "CPU, memory, load, requests, pods and conditions of every node of the cluster, with an hour of history.",
+  "requires": { "krust": 1 },
+  "params": {
+    "prometheus": { "type": "prometheus", "label": "Prometheus", "default": null },
+    "nodeLabel": { "type": "string", "label": "Label of node-exporter series that names the node", "default": "node" },
+    "warn": { "type": "number", "label": "Amber from (%)", "default": 75 },
+    "crit": { "type": "number", "label": "Red from (%)", "default": 90 }
+  },
+  "reads": {
+    "prometheus": [
+      "node_cpu_seconds_total", "node_memory_MemTotal_bytes", "node_memory_MemAvailable_bytes", "node_load1", "node_uname_info",
+      "kube_node_info", "kube_node_status_allocatable", "kube_node_status_condition", "kube_node_spec_unschedulable",
+      "kube_pod_container_resource_requests", "kube_pod_status_phase", "kube_pod_info"
+    ]
+  },
+  "maintainer": "krust"
+}

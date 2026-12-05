@@ -1,0 +1,19 @@
+{
+  "title": "Postgres live",
+  "description": "Transactions per second, connections and running queries of one Postgres server, across all its databases.",
+  "requires": { "krust": 1, "connectors": { "postgres": 1 } },
+  "params": {
+    "connection": { "type": "connection", "connector": "postgres", "label": "Postgres" },
+    "slow": { "type": "number", "label": "Amber after (seconds)", "default": 5 },
+    "verySlow": { "type": "number", "label": "Red after (seconds)", "default": 30 }
+  },
+  "reads": {
+    "krust_plugin__postgres__query": [
+      "pg_stat_activity",
+      "pg_stat_database",
+      "pg_blocking_pids()",
+      "current_setting: server_version, max_connections, superuser_reserved_connections"
+    ]
+  },
+  "maintainer": "krust"
+}

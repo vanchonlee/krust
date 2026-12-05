@@ -1,0 +1,9 @@
+# Everything else: the maintainer.
+*                           @vanchonlee
+
+# Widgets: the owners in each widget's release.json, and the maintainer.
+# The last matching line wins, so every widget line names the maintainer too.
+/widgets/pg-live/           @vanchonlee
+/widgets/mongo-live/        @vanchonlee
+/widgets/redis-explorer/    @vanchonlee
+/widgets/node-health/       @vanchonlee
