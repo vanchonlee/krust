@@ -156,6 +156,7 @@ const CONFIG = {
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const num = v => v == null || isNaN(v) ? '–' : Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : Math.abs(v) >= 1e4 ? (v / 1e3).toFixed(1) + 'k' : Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
   const int = v => v == null || isNaN(v) ? '–' : Math.round(v).toLocaleString('en-US');
+  const shortName = n => String(n).length <= 16 ? String(n) : '…' + String(n).slice(-12);   // a node's name in a legend
   const fin = v => { const x = Number(v); return v == null || v === '' || !Number.isFinite(x) ? null : x; };   // a number from the cluster, or null
   const bytes = v => { if (v == null || isNaN(v)) return '–'; const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']; let i = 0; while (Math.abs(v) >= 1024 && i < u.length - 1) { v /= 1024; i++; } return (i ? v.toFixed(v < 10 ? 1 : 0) : Math.round(v)) + ' ' + u[i]; };
   const ms = v => v == null || isNaN(v) ? '–' : v >= 100 ? Math.round(v) + ' ms' : v >= 1 ? v.toFixed(1) + ' ms' : v.toFixed(2) + ' ms';
@@ -260,10 +261,10 @@ const CONFIG = {
     pRes = new uPlot({
       ...sizeOf($('c-res')), legend: { show: false }, padding: [6, 6, 0, 0], cursor: { drag: { x: false, y: false }, points: { size: 5 } },
       scales: { x: xScale(), y: { range: [0, 100] } }, axes: axes(v => v + '%'), series: ser,
-      hooks: { setCursor: [u => { const i = u.cursor.idx; $('hv-res').textContent = i == null || u.data[0][i] == null ? '' : timeFmt(u.data[0][i]) + ' · ' + names.map((n, j) => `${names.length > 1 ? n.slice(-6) + ' ' : ''}heap ${pct(u.data[1 + j * 2][i])} cpu ${pct(u.data[2 + j * 2][i])}`).join(' · '); }] },
+      hooks: { setCursor: [u => { const i = u.cursor.idx; $('hv-res').textContent = i == null || u.data[0][i] == null ? '' : timeFmt(u.data[0][i]) + ' · ' + names.map((n, j) => `${names.length > 1 ? shortName(n) + ' ' : ''}heap ${pct(u.data[1 + j * 2][i])} cpu ${pct(u.data[2 + j * 2][i])}`).join(' · '); }] },
     }, resData(), $('c-res'));
     $('lg-res').innerHTML = names.length > 1
-      ? names.map((n, i) => `<span title="${esc(n)}"><i style="background:var(--krust-series-${i % 8 + 1})"></i>${esc(n.slice(-6))}</span>`).join('') + '<span class="muted">solid heap · dashed cpu</span>'
+      ? names.map((n, i) => `<span title="${esc(n)}"><i style="background:var(--krust-series-${i % 8 + 1})"></i>${esc(shortName(n))}</span>`).join('') + '<span class="muted">solid heap · dashed cpu</span>'
       : `<span><i style="background:var(--krust-series-1)"></i>heap</span><span><i class="dash" style="border-color:var(--krust-series-1)"></i>cpu</span>`;
   }
   new ResizeObserver(() => pOps && pOps.setSize(sizeOf($('c-ops')))).observe($('c-ops'));
