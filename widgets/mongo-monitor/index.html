@@ -190,7 +190,7 @@ const CONFIG = {
       if (myGen !== gen) return;
       const s = ss.reply || {};
       if (withWt && s.wiredTiger) wt = s.wiredTiger;
-      errors.status = ''; $('dot').className = 'dot live';
+      errors.status = ''; $('dot').className = 'dot ' + (paused ? 'paused' : 'live');
       $('sub').textContent = `${conn} · MongoDB ${s.version} · ${ss.node || ''} · up ${dur(N(s.uptime))} · ${Math.round(performance.now() - t0)} ms/poll`;
       let ops = null;
       try {

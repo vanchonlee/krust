@@ -205,7 +205,7 @@ const CONFIG = {
       const s = await query(SNAP);
       if (myGen !== gen) return;
       s.own = own;
-      $('error').textContent = ''; $('dot').className = 'dot live';
+      $('error').textContent = ''; $('dot').className = 'dot ' + (paused ? 'paused' : 'live');
       $('sub').textContent = `${conn} · ${s.db_name} · PostgreSQL ${s.ver} · ${Math.round(performance.now() - t0)} ms/poll`;
       apply(s);
     } catch (e) {
