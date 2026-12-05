@@ -7,9 +7,9 @@ Each folder here is one widget.
 | Widget | Shows | Needs |
 |---|---|---|
 | [pg-live](pg-live/) | Transactions per second, connections and running queries of one Postgres server | A Postgres connection (plugin `postgres`) |
-| [pg-browser](pg-browser/) | Tables, rows, columns, indexes and definitions of one Postgres database, and a read-only SQL box | A Postgres connection (plugin `postgres`) |
+| [pg-explorer](pg-explorer/) | Tables, rows, columns, indexes and definitions of one Postgres database, and a read-only SQL box | A Postgres connection (plugin `postgres`) |
 | [mongo-live](mongo-live/) | Operations per second, latency, and documents and operations per collection | A MongoDB connection (plugin `mongodb`); per-collection operations need a `mongod`, not a `mongos` |
-| [mongo-browser](mongo-browser/) | Documents with a filter, projection and sort, a sampled schema, indexes and their use, query plans and read-only aggregations | A MongoDB connection (plugin `mongodb`) |
+| [mongo-explorer](mongo-explorer/) | Documents with a filter, projection and sort, a sampled schema, indexes and their use, query plans and read-only aggregations | A MongoDB connection (plugin `mongodb`) |
 | [redis-explorer](redis-explorer/) | Key browser, value viewer, throughput and slow log | A Redis 6 or later connection (plugin `redis`) |
 | [opensearch-explorer](opensearch-explorer/) | Health, nodes, indices and shards of an OpenSearch cluster, a read-only document browser and a GET console | An OpenSearch Operations connection (plugin `opensearch-operations`) |
 | [node-health](node-health/) | CPU, memory, requests and conditions of every node | Prometheus with node-exporter and kube-state-metrics |

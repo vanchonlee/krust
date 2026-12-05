@@ -66,7 +66,7 @@
 </style></head>
 <body>
   <header>
-    <h1>Postgres browser</h1>
+    <h1>Postgres explorer</h1>
     <span id="conn"></span>
     <button id="reload" title="Reload the list of tables">↻</button>
     <span class="sub" id="sub"></span>
@@ -215,7 +215,7 @@ const CONFIG = {
       rels = objs(listed);
       partial = listed.truncated || rels.length >= (+CONFIG.maxTables || 1000);
       drawTree();
-      krust.report({ text: `Postgres browser on ${quoted(conn)}: database ${quoted(info.db)}, ${rels.length}${partial ? '+' : ''} tables and views${cur ? ', viewing ' + quoted(cur.schema + '.' + cur.name) : ''}` });
+      krust.report({ text: `Postgres explorer on ${quoted(conn)}: database ${quoted(info.db)}, ${rels.length}${partial ? '+' : ''} tables and views${cur ? ', viewing ' + quoted(cur.schema + '.' + cur.name) : ''}` });
       if (!cur) { const first = rels.find(r => r.kind === 'r' || r.kind === 'p') || rels[0]; if (first) select(first); }
     } catch (e) { $('tree').innerHTML = ''; showErr(`${conn}: ${errMsg(e)}`); }
   }
@@ -257,7 +257,7 @@ const CONFIG = {
     ['g-data', 'g-struct', 'g-idx', 'g-ddl'].forEach(id => $(id).innerHTML = '<div class="empty">loading…</div>');
     $('count').textContent = 'count';
     drawTree(); resetDetail(); loadData(); showView();
-    krust.report({ text: `Postgres browser on ${quoted(conn)}: viewing ${quoted(r.schema + '.' + r.name)} (~${num(+r.est)} rows)` });
+    krust.report({ text: `Postgres explorer on ${quoted(conn)}: viewing ${quoted(r.schema + '.' + r.name)} (~${num(+r.est)} rows)` });
   }
 
   // data tab

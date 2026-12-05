@@ -1,5 +1,5 @@
 {
-  "title": "Postgres browser",
+  "title": "Postgres explorer",
   "description": "Tables and views of one Postgres database: rows with a WHERE filter, columns, indexes, constraints and definitions, and a read-only SQL box with EXPLAIN.",
   "requires": { "krust": 1, "connectors": { "postgres": 1 } },
   "params": {

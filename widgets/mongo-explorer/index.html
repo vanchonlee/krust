@@ -75,7 +75,7 @@
 </style></head>
 <body>
   <header>
-    <h1>MongoDB browser</h1>
+    <h1>MongoDB explorer</h1>
     <span id="conn"></span>
     <button id="reload" title="Reload databases and collections">↻</button>
     <span class="sub" id="sub"></span>
@@ -349,7 +349,7 @@ const CONFIG = {
     const first = list.find(c => c.type === 'collection') || list[0];
     if (cur && colls[cur.db]?.some(c => c.name === cur.coll)) select(cur.db, cur.coll);
     else if (first) select(home, first.name);
-    else krust.report({ text: `MongoDB browser on ${quoted(conn)}: ${dbs.length} databases, no collection open` });
+    else krust.report({ text: `MongoDB explorer on ${quoted(conn)}: ${dbs.length} databases, no collection open` });
   }
   async function loadColls(db) {
     try {
@@ -418,7 +418,7 @@ const CONFIG = {
     if (cur === me) report();
   }
   function report() {
-    krust.report({ text: `MongoDB browser on ${quoted(conn)}: viewing ${quoted(cur.db + '.' + cur.coll)}${cur.stats ? `, ${int(N(cur.stats.count))} documents` : ''}${cur.type !== 'collection' ? ` (${cur.type})` : ''}` });
+    krust.report({ text: `MongoDB explorer on ${quoted(conn)}: viewing ${quoted(cur.db + '.' + cur.coll)}${cur.stats ? `, ${int(N(cur.stats.count))} documents` : ''}${cur.type !== 'collection' ? ` (${cur.type})` : ''}` });
   }
 
   // ---- Documents ---------------------------------------------------------------------------------------

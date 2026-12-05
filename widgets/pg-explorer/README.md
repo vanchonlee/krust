@@ -1,4 +1,4 @@
-# Postgres browser
+# Postgres explorer
 
 ## Shows
 

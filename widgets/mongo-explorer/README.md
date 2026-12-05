@@ -1,4 +1,4 @@
-# MongoDB browser
+# MongoDB explorer
 
 ## Shows
 

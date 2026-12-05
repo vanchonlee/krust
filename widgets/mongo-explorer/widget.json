@@ -1,5 +1,5 @@
 {
-  "title": "MongoDB browser",
+  "title": "MongoDB explorer",
   "description": "Collections of one MongoDB server: documents with a filter, projection and sort, a sampled schema, indexes and their use, query plans, and read-only aggregations.",
   "requires": { "krust": 1, "connectors": { "mongodb": 1 } },
   "params": {
