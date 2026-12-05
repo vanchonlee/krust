@@ -264,7 +264,7 @@ const CONFIG = {
       hooks: { setCursor: [u => { const i = u.cursor.idx; $('hv-res').textContent = i == null || u.data[0][i] == null ? '' : timeFmt(u.data[0][i]) + ' · ' + names.map((n, j) => `${names.length > 1 ? shortName(n) + ' ' : ''}heap ${pct(u.data[1 + j * 2][i])} cpu ${pct(u.data[2 + j * 2][i])}`).join(' · '); }] },
     }, resData(), $('c-res'));
     $('lg-res').innerHTML = names.length > 1
-      ? names.map((n, i) => `<span title="${esc(n)}"><i style="background:var(--krust-series-${i % 8 + 1})"></i>${esc(shortName(n))}</span>`).join('') + '<span class="muted">solid heap · dashed cpu</span>'
+      ? names.map((n, i) => `<span title="${esc(n)}"><i style="background:var(--krust-series-${i % 8 + 1})"></i>${esc(shortName(n))}</span>`).join('') + '<span class="muted"><i style="background:var(--krust-muted)"></i>heap</span><span class="muted"><i class="dash" style="border-color:var(--krust-muted)"></i>cpu</span>'
       : `<span><i style="background:var(--krust-series-1)"></i>heap</span><span><i class="dash" style="border-color:var(--krust-series-1)"></i>cpu</span>`;
   }
   new ResizeObserver(() => pOps && pOps.setSize(sizeOf($('c-ops')))).observe($('c-ops'));
