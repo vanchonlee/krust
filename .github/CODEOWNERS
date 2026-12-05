@@ -8,3 +8,5 @@
 /widgets/redis-explorer/    @vanchonlee
 /widgets/node-health/       @vanchonlee
 /widgets/opensearch-explorer/ @vanchonlee
+/widgets/pg-browser/        @vanchonlee
+/widgets/mongo-browser/     @vanchonlee

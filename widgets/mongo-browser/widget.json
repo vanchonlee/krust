@@ -1,0 +1,22 @@
+{
+  "title": "MongoDB browser",
+  "description": "Collections of one MongoDB server: documents with a filter, projection and sort, a sampled schema, indexes and their use, query plans, and read-only aggregations.",
+  "requires": { "krust": 1, "connectors": { "mongodb": 1 } },
+  "params": {
+    "connection": { "type": "connection", "connector": "mongodb", "label": "MongoDB" },
+    "database": { "type": "string", "label": "Database opened first (empty: the connection's)", "default": "" },
+    "pageSize": { "type": "number", "label": "Documents per page (20, 50 or 100)", "default": 20 },
+    "sampleSize": { "type": "number", "label": "Documents the Schema tab samples", "default": 100 }
+  },
+  "reads": {
+    "krust_plugin__mongodb__command": [
+      "buildInfo",
+      "listDatabases (names of those the user may read), listCollections (names and types), listIndexes",
+      "find with your filter, projection, sort, skip and limit; count when you ask",
+      "aggregate: $collStats storageStats, $indexStats, and $sample for the Schema tab",
+      "explain of the find, with queryPlanner, or executionStats when you ask",
+      "Any pipeline you type in the Aggregate tab, except $out and $merge"
+    ]
+  },
+  "maintainer": "krust"
+}

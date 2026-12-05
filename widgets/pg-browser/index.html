@@ -1,0 +1,385 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; color: var(--krust-fg); font: 12px var(--krust-font); }
+  body { display: flex; flex-direction: column; padding: 8px 10px; box-sizing: border-box; gap: 6px; }
+  header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h1 { font-size: 14px; margin: 0; }
+  .sub { color: var(--krust-muted); font: 11px var(--krust-mono); }
+  select, input, textarea, button { font: 11px var(--krust-mono); color: var(--krust-fg); background: transparent; border: 1px solid var(--krust-grid); border-radius: 5px; padding: 3px 6px; }
+  select option { background: var(--krust-bg); }
+  button { cursor: pointer; } button:hover { border-color: var(--krust-accent); } button:disabled { opacity: .4; cursor: default; }
+  button.primary { border-color: var(--krust-accent); color: var(--krust-accent); }
+  #error { color: #ff8a84; font: 11px var(--krust-mono); white-space: pre-wrap; }
+  .main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(170px, 230px) 1fr; gap: 8px; }
+  .pane { border: 1px solid var(--krust-grid); border-radius: 8px; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  /* sidebar */
+  .side-top { padding: 6px; display: flex; flex-direction: column; gap: 4px; border-bottom: 1px solid var(--krust-grid); }
+  .side-top input[type=search] { width: 100%; box-sizing: border-box; }
+  .side-top label { color: var(--krust-muted); font-size: 11px; display: flex; gap: 4px; align-items: center; }
+  .tree { flex: 1; overflow: auto; padding: 4px 0; font: 11.5px var(--krust-mono); }
+  .schema { padding: 3px 8px; cursor: pointer; color: var(--krust-muted); font-weight: 600; user-select: none; }
+  .schema:hover { color: var(--krust-fg); }
+  .rel { padding: 2px 8px 2px 20px; cursor: pointer; display: flex; gap: 6px; align-items: baseline; white-space: nowrap; }
+  .rel:hover { background: color-mix(in srgb, var(--krust-accent) 12%, transparent); }
+  .rel.on { background: color-mix(in srgb, var(--krust-accent) 22%, transparent); }
+  .rel .ic { width: 12px; color: var(--krust-muted); font-size: 10px; }
+  .rel .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+  .rel .ct { color: var(--krust-muted); font-size: 10px; }
+  /* content */
+  .titlebar { padding: 6px 10px; display: flex; gap: 10px; align-items: baseline; border-bottom: 1px solid var(--krust-grid); flex-wrap: wrap; }
+  .titlebar b { font: 600 13px var(--krust-mono); }
+  .tabs { display: flex; gap: 2px; padding: 4px 8px 0; border-bottom: 1px solid var(--krust-grid); }
+  .tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 4px 10px; color: var(--krust-muted); }
+  .tabs button.on { color: var(--krust-fg); border-bottom-color: var(--krust-accent); }
+  .view { flex: 1; min-height: 0; display: none; flex-direction: column; }
+  .view.on { display: flex; }
+  .toolbar { display: flex; gap: 6px; align-items: center; padding: 6px 8px; flex-wrap: wrap; }
+  .toolbar .grow { flex: 1; min-width: 140px; }
+  .grid { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--krust-grid); }
+  table { border-collapse: collapse; font: 11px var(--krust-mono); min-width: 100%; }
+  th { position: sticky; top: 0; background: var(--krust-bg); text-align: left; color: var(--krust-muted); font-weight: 500; padding: 4px 8px; border-bottom: 1px solid var(--krust-grid); white-space: nowrap; z-index: 1; }
+  th.sort { cursor: pointer; } th.sort:hover { color: var(--krust-fg); }
+  th .ty { opacity: .6; font-size: 9.5px; margin-left: 4px; }
+  td { padding: 3px 8px; border-bottom: 1px solid var(--krust-grid); white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
+  td.num { text-align: right; } td.rn { color: var(--krust-muted); text-align: right; }
+  td .null { color: var(--krust-muted); font-style: italic; }
+  tr.row { cursor: pointer; } tr.row:hover td { background: color-mix(in srgb, var(--krust-accent) 8%, transparent); }
+  tr.row.sel td { background: color-mix(in srgb, var(--krust-accent) 18%, transparent); }
+  .detail { max-height: 38%; overflow: auto; border-top: 1px solid var(--krust-grid); padding: 6px 10px; display: none; }
+  .detail.on { display: block; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font: 11px var(--krust-mono); }
+  .kv span:nth-child(odd) { color: var(--krust-muted); }
+  .kv span:nth-child(even) { white-space: pre-wrap; word-break: break-all; }
+  .status { color: var(--krust-muted); font: 11px var(--krust-mono); padding: 4px 8px; }
+  .empty { color: var(--krust-muted); padding: 14px; line-height: 1.5; }
+  .yes { color: #6fd08c; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 90px; resize: vertical; line-height: 1.4; }
+  .sqlbox { padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+  .section { padding: 6px 10px 2px; color: var(--krust-muted); font-weight: 600; font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; }
+  pre.ddl { margin: 0; padding: 8px 10px; font: 11px/1.45 var(--krust-mono); white-space: pre-wrap; }
+  #conn { font: 600 11px var(--krust-mono); color: var(--krust-accent); }
+  .note { color: var(--krust-muted); font: 10.5px var(--krust-mono); padding: 4px 8px; }
+  /* A small tile: the parts keep the room they need and the tile scrolls. Narrow: tables above, the table below. */
+  @media (max-height: 420px) { body { overflow: auto; } .main { flex: none; height: 380px; } }
+  @media (max-width: 560px) { body { overflow: auto; } .main { flex: none; height: auto; grid-template-columns: 1fr; grid-template-rows: 130px 380px; } }
+</style></head>
+<body>
+  <header>
+    <h1>Postgres browser</h1>
+    <span id="conn"></span>
+    <button id="reload" title="Reload the list of tables">↻</button>
+    <span class="sub" id="sub"></span>
+  </header>
+  <div id="error"></div>
+  <div class="main">
+    <div class="pane">
+      <div class="side-top">
+        <input type="search" id="filter" placeholder="filter tables…">
+        <label><input type="checkbox" id="sys"> system schemas</label>
+      </div>
+      <div class="tree" id="tree"></div>
+    </div>
+    <div class="pane">
+      <div class="titlebar"><b id="t-name">—</b><span class="sub" id="t-meta"></span></div>
+      <div class="tabs" id="tabs">
+        <button data-v="data" class="on">Data</button>
+        <button data-v="struct">Columns</button>
+        <button data-v="idx">Indexes &amp; constraints</button>
+        <button data-v="ddl">Definition</button>
+        <button data-v="sql">SQL</button>
+      </div>
+      <div class="view on" id="v-data">
+        <div class="toolbar">
+          <input class="grow" id="where" placeholder="WHERE …   (e.g. status = 'failed' AND amount > 100)">
+          <select id="psize"><option>50</option><option>100</option><option>250</option><option>500</option></select>
+          <button id="apply" class="primary">Apply</button>
+          <button id="prev">◀</button><button id="next">▶</button>
+          <button id="count" title="Exact row count">count</button>
+        </div>
+        <div class="grid" id="g-data"><div class="empty">Pick a table on the left.</div></div>
+        <div class="detail" id="detail"></div>
+        <div class="status" id="s-data"></div>
+      </div>
+      <div class="view" id="v-struct"><div class="grid" id="g-struct"></div></div>
+      <div class="view" id="v-idx"><div class="grid" id="g-idx"></div></div>
+      <div class="view" id="v-ddl"><div class="grid" id="g-ddl"></div></div>
+      <div class="view" id="v-sql">
+        <div class="sqlbox">
+          <textarea id="sql" spellcheck="false" placeholder="SELECT … (read-only; ⌘/Ctrl+Enter to run)"></textarea>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <button id="run" class="primary">Run ⌘↵</button>
+            <button id="explain">Explain</button>
+            <select id="hist"><option value="">history…</option></select>
+            <span class="sub">one statement · read-only transaction · 1000 rows at most</span>
+          </div>
+        </div>
+        <div class="grid" id="g-sql"></div>
+        <div class="status" id="s-sql"></div>
+      </div>
+    </div>
+  </div>
+<script>
+// Needs: a Krust Postgres connection (plugin "postgres"). Sends SELECT, EXPLAIN and the SQL you type,
+// each in Krust's read-only transaction; nothing runs until you pick a table or press Run.
+// Defaults are the test lab's (widget-dev/lab). Values Krust fills in from widget.json's params come last.
+const CONFIG = {
+  connection: 'krust-lab-pg-widget-lab',   // the lab's postgres://postgres.widget-lab.svc.cluster.local:5432/shop
+  pageSize: 100,                            // rows per page in the Data tab: 50, 100, 250 or 500
+  maxTables: 1000,                          // tables and views listed at most
+  ...((window.krust && krust.config) || {}),
+};
+
+(async () => {
+  await krust.ready;
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const qi = s => '"' + String(s).replace(/"/g, '""') + '"';
+  const ql = s => "'" + String(s).replace(/'/g, "''") + "'";
+  const bytes = v => { if (v == null || isNaN(v)) return '–'; const u = ['B','KiB','MiB','GiB','TiB']; let i = 0; while (Math.abs(v) >= 1024 && i < u.length - 1) { v /= 1024; i++; } return v.toFixed(v < 10 && i ? 1 : 0) + ' ' + u[i]; };
+  const num = v => v == null || v < 0 ? '?' : v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(1) + 'k' : String(v);
+  // Names come from the data, and anyone who can create a table picks them. krust.report's text
+  // goes back to Claude: quote names, short and in a plain character set, so they read as data.
+  const quoted = s => JSON.stringify(String(s).replace(/[^\w.:\/@#{}-]/g, '?').slice(0, 60));
+  // Krust refuses from a widget what would ask the user first: say what runs, not just "forbidden".
+  const errMsg = e => {
+    const m = (e && (e.message || e.code)) || String(e);
+    return e && e.code === 'forbidden'
+      ? `${m}\nA widget runs only what Krust runs without asking: SELECT, WITH, VALUES, TABLE, SHOW and EXPLAIN that call no server function. Ask Claude Code in Krust for anything else.`
+      : m;
+  };
+  const showErr = m => { $('error').textContent = m || ''; };
+
+  const conn = CONFIG.connection;
+  let rels = [], cur = null;
+  const page = { offset: 0, order: null, dir: 'ASC', rows: [], cols: [] };
+
+  async function sql(text) {
+    const r = await krust.call('krust_plugin__postgres__query', { sql: text, target: conn });
+    if (typeof r === 'string') throw new Error(r);
+    if (r && r.error) throw new Error(typeof r.error === 'string' ? r.error : JSON.stringify(r.error));
+    if (!r || !r.columns) throw new Error('unexpected answer');
+    return r;
+  }
+  const objs = r => r.rows.map(row => Object.fromEntries(r.columns.map((c, i) => [c.name, row[i]])));
+
+  // ---- result grid ----
+  const NUMERIC = /^(int2|int4|int8|float4|float8|numeric|oid|money)$/;
+  // Krust cuts one value over 64 KiB and sends {text, truncated, bytes} in its place.
+  const isCut = v => v && typeof v === 'object' && v.truncated === true && typeof v.text === 'string' && 'bytes' in v;
+  function cell(v, type) {
+    if (v === null || v === undefined) return '<span class="null">NULL</span>';
+    if (isCut(v)) return esc(v.text.slice(0, 300)) + `<span class="null"> … ${bytes(v.bytes)}</span>`;
+    if (typeof v === 'object') v = JSON.stringify(v);
+    if (typeof v === 'boolean') v = v ? 'true' : 'false';
+    const s = String(v);
+    return esc(s.length > 300 ? s.slice(0, 300) + '…' : s);
+  }
+  function grid(el, r, { sortable = false, rownum = 0, onRow = null } = {}) {
+    if (!r.columns.length) { el.innerHTML = '<div class="empty">Statement ran; no result set.</div>'; return; }
+    const head = (rownum ? '<th></th>' : '') + r.columns.map(c => {
+      const arrow = sortable && page.order === c.name ? (page.dir === 'ASC' ? ' ▲' : ' ▼') : '';
+      return `<th class="${sortable ? 'sort' : ''}" data-c="${esc(c.name)}">${esc(c.name)}<span class="ty">${esc(c.type)}</span>${arrow}</th>`;
+    }).join('');
+    const body = r.rows.length ? r.rows.map((row, i) => `<tr class="${onRow ? 'row' : ''}" data-i="${i}">${rownum ? `<td class="rn">${rownum + i}</td>` : ''}${row.map((v, j) => `<td class="${NUMERIC.test(r.columns[j].type) ? 'num' : ''}" title="${esc(v === null ? 'NULL' : typeof v === 'object' ? JSON.stringify(v) : v)}">${cell(v, r.columns[j].type)}</td>`).join('')}</tr>`).join('')
+      : `<tr><td colspan="${r.columns.length + (rownum ? 1 : 0)}" class="null" style="padding:10px">no rows</td></tr>`;
+    el.innerHTML = `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+    if (sortable) el.querySelectorAll('th.sort').forEach(th => th.onclick = () => {
+      const c = th.dataset.c;
+      if (page.order === c) page.dir = page.dir === 'ASC' ? 'DESC' : 'ASC'; else { page.order = c; page.dir = 'ASC'; }
+      page.offset = 0; loadData();
+    });
+    if (onRow) el.querySelectorAll('tr.row').forEach(tr => tr.onclick = () => {
+      el.querySelectorAll('tr.sel').forEach(x => x.classList.remove('sel')); tr.classList.add('sel'); onRow(+tr.dataset.i);
+    });
+  }
+
+  // ---- connection ----
+  $('conn').textContent = conn;
+  $('reload').onclick = () => loadSchema();
+
+  // ---- schema tree ----
+  const collapsed = new Set();
+  let partial = false;
+  async function loadSchema() {
+    showErr('');
+    $('tree').innerHTML = '<div class="empty">loading…</div>';
+    try {
+      const info = objs(await sql(`SELECT current_database() AS db, current_user AS usr, split_part(version(), ' ', 2) AS ver, pg_database_size(current_database()) AS size`))[0];
+      $('sub').textContent = `${info.usr}@${info.db} · PostgreSQL ${info.ver} · ${bytes(+info.size)}`;
+      const sys = $('sys').checked;
+      const listed = await sql(`SELECT n.nspname AS schema, c.relname AS name, c.relkind AS kind, c.reltuples::bigint AS est, pg_total_relation_size(c.oid) AS size, left(obj_description(c.oid, 'pg_class'), 200) AS comment
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.relkind IN ('r','v','m','p','f') ${sys ? '' : "AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%' AND n.nspname NOT LIKE 'pg_temp%'"}
+        ORDER BY n.nspname, c.relname LIMIT ${Math.max(1, Math.floor(+CONFIG.maxTables) || 1000)}`);
+      rels = objs(listed);
+      partial = listed.truncated || rels.length >= (+CONFIG.maxTables || 1000);
+      drawTree();
+      krust.report({ text: `Postgres browser on ${quoted(conn)}: database ${quoted(info.db)}, ${rels.length}${partial ? '+' : ''} tables and views${cur ? ', viewing ' + quoted(cur.schema + '.' + cur.name) : ''}` });
+      if (!cur) { const first = rels.find(r => r.kind === 'r' || r.kind === 'p') || rels[0]; if (first) select(first); }
+    } catch (e) { $('tree').innerHTML = ''; showErr(`${conn}: ${errMsg(e)}`); }
+  }
+  const ICON = { r: 'T', p: 'T', v: 'V', m: 'M', f: 'F' };
+  function drawTree() {
+    const f = $('filter').value.trim().toLowerCase();
+    const by = {};
+    rels.filter(r => !f || (r.schema + '.' + r.name).toLowerCase().includes(f)).forEach(r => (by[r.schema] ||= []).push(r));
+    const schemas = Object.keys(by);
+    $('tree').innerHTML = schemas.length ? schemas.map(s => `<div class="schema" data-s="${esc(s)}">${collapsed.has(s) ? '▸' : '▾'} ${esc(s)} <span class="ct">${by[s].length}</span></div>` +
+      (collapsed.has(s) ? '' : by[s].map(r => `<div class="rel ${cur && cur.schema === r.schema && cur.name === r.name ? 'on' : ''}" data-i="${rels.indexOf(r)}" title="${esc(r.comment || '')}"><span class="ic">${ICON[r.kind] || '?'}</span><span class="nm">${esc(r.name)}</span><span class="ct">${r.kind === 'v' ? 'view' : num(+r.est)}</span></div>`).join(''))).join('')
+      : '<div class="empty">No tables.</div>';
+    if (partial) $('tree').insertAdjacentHTML('beforeend', `<div class="note">The first ${rels.length} only (parameter maxTables).</div>`);
+    $('tree').querySelectorAll('.schema').forEach(el => el.onclick = () => { const s = el.dataset.s; collapsed.has(s) ? collapsed.delete(s) : collapsed.add(s); drawTree(); });
+    $('tree').querySelectorAll('.rel').forEach(el => el.onclick = () => select(rels[+el.dataset.i]));
+  }
+  $('filter').oninput = drawTree;
+  $('sys').onchange = loadSchema;
+
+  // ---- main panel ----
+  let view = 'data';
+  $('tabs').querySelectorAll('button').forEach(b => b.onclick = () => { view = b.dataset.v; showView(); });
+  function showView() {
+    $('tabs').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === view));
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + view));
+    if (!cur) return;
+    if (view === 'struct' && !cur.loaded.struct) loadStruct();
+    if (view === 'idx' && !cur.loaded.idx) loadIdx();
+    if (view === 'ddl' && !cur.loaded.ddl) loadDdl();
+  }
+  const fq = () => qi(cur.schema) + '.' + qi(cur.name);
+  function select(r) {
+    if (!r) return;
+    cur = { ...r, loaded: {} };
+    page.offset = 0; page.order = null; page.dir = 'ASC'; $('where').value = '';
+    $('t-name').textContent = `${r.schema}.${r.name}`;
+    $('t-meta').textContent = `${{ r: 'table', p: 'partitioned table', v: 'view', m: 'materialized view', f: 'foreign table' }[r.kind]}${r.kind === 'v' || r.kind === 'f' ? '' : ` · ~${num(+r.est)} rows · ${bytes(+r.size)}`}${r.comment ? ' · ' + r.comment : ''}`;
+    if (!$('sql').value.trim() || /^SELECT \* FROM .* LIMIT 100;?$/.test($('sql').value.trim())) $('sql').value = `SELECT * FROM ${fq()} LIMIT 100;`;
+    ['g-data', 'g-struct', 'g-idx', 'g-ddl'].forEach(id => $(id).innerHTML = '<div class="empty">loading…</div>');
+    $('count').textContent = 'count';
+    drawTree(); resetDetail(); loadData(); showView();
+    krust.report({ text: `Postgres browser on ${quoted(conn)}: viewing ${quoted(r.schema + '.' + r.name)} (~${num(+r.est)} rows)` });
+  }
+
+  // data tab
+  const where = () => $('where').value.trim();
+  function resetDetail() { $('detail').className = 'detail'; $('detail').innerHTML = ''; }
+  let dataSeq = 0;
+  async function loadData() {
+    if (!cur) return;
+    const seq = ++dataSeq;
+    const ps = +$('psize').value || CONFIG.pageSize;
+    const q = `SELECT * FROM ${fq()}${where() ? ' WHERE ' + where() : ''}${page.order ? ` ORDER BY ${qi(page.order)} ${page.dir} NULLS LAST` : ''} LIMIT ${ps + 1} OFFSET ${page.offset}`;
+    $('s-data').textContent = 'loading…'; showErr('');
+    const t0 = performance.now();
+    try {
+      const r = await sql(q);
+      if (seq !== dataSeq) return;   // a newer table or page was asked for meanwhile
+      // Krust sends at most 1000 rows and about 256 KiB: a wide table can come back short.
+      const cut = !!r.truncated && r.rows.length <= ps;
+      const more = r.rows.length > ps || cut; if (r.rows.length > ps) r.rows = r.rows.slice(0, ps);
+      page.rows = r.rows; page.cols = r.columns;
+      grid($('g-data'), r, { sortable: true, rownum: page.offset + 1, onRow: i => showRow(i) });
+      $('prev').disabled = page.offset === 0; $('next').disabled = !more;
+      $('s-data').textContent = `rows ${r.rows.length ? page.offset + 1 : 0}–${page.offset + r.rows.length}${cut ? ' (the answer was cut at 256 KiB: choose a smaller page)' : more ? ' (more)' : ''} · ${Math.round(performance.now() - t0)} ms · ${q}`;
+      resetDetail();
+    } catch (e) { if (seq !== dataSeq) return; $('s-data').textContent = ''; $('g-data').innerHTML = ''; showErr(errMsg(e)); }
+  }
+  function showRow(i) {
+    const row = page.rows[i];
+    $('detail').className = 'detail on';
+    $('detail').innerHTML = `<div class="kv">${page.cols.map((c, j) => `<span>${esc(c.name)}</span><span>${row[j] === null ? '<span class="null">NULL</span>' : esc(typeof row[j] === 'object' ? JSON.stringify(row[j], null, 2) : row[j])}</span>`).join('')}</div>`;
+  }
+  $('apply').onclick = () => { page.offset = 0; loadData(); };
+  $('where').onkeydown = e => { if (e.key === 'Enter') { page.offset = 0; loadData(); } };
+  $('psize').onchange = () => { page.offset = 0; loadData(); };
+  $('prev').onclick = () => { page.offset = Math.max(0, page.offset - (+$('psize').value)); loadData(); };
+  $('next').onclick = () => { page.offset += page.rows.length || +$('psize').value; loadData(); };
+  $('count').onclick = async () => {
+    if (!cur) return;
+    $('count').textContent = '…';
+    try { const r = await sql(`SELECT count(*) AS n FROM ${fq()}${where() ? ' WHERE ' + where() : ''}`); $('count').textContent = `${Number(r.rows[0][0]).toLocaleString('en-US')} rows`; }
+    catch (e) { $('count').textContent = 'count'; showErr(errMsg(e)); }
+  };
+
+  // columns tab
+  async function loadStruct() {
+    const me = cur; cur.loaded.struct = true; $('g-struct').innerHTML = '<div class="empty">loading…</div>';
+    try {
+      const r = await sql(`SELECT a.attnum AS "#", a.attname AS column, format_type(a.atttypid, a.atttypmod) AS type,
+          CASE WHEN a.attnotnull THEN 'NOT NULL' ELSE '' END AS "null",
+          pg_get_expr(d.adbin, d.adrelid) AS "default",
+          CASE WHEN EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = a.attrelid AND i.indisprimary AND a.attnum = ANY(i.indkey)) THEN 'PK' ELSE '' END AS key,
+          (SELECT string_agg(cf.relname || '(' || af.attname || ')', ', ') FROM pg_constraint k JOIN pg_class cf ON cf.oid = k.confrelid JOIN pg_attribute af ON af.attrelid = k.confrelid AND af.attnum = k.confkey[array_position(k.conkey, a.attnum)] WHERE k.contype = 'f' AND k.conrelid = a.attrelid AND a.attnum = ANY(k.conkey)) AS "references",
+          col_description(a.attrelid, a.attnum) AS comment
+        FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+        WHERE a.attrelid = ${ql(fq())}::regclass AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum`);
+      if (cur !== me) return;
+      grid($('g-struct'), r);
+    } catch (e) { cur.loaded.struct = false; $('g-struct').innerHTML = ''; showErr(errMsg(e)); }
+  }
+  // indexes & constraints tab
+  async function loadIdx() {
+    const me = cur; cur.loaded.idx = true; $('g-idx').innerHTML = '<div class="empty">loading…</div>';
+    try {
+      const idx = await sql(`SELECT i.relname AS index, pg_get_indexdef(x.indexrelid) AS definition, pg_size_pretty(pg_relation_size(x.indexrelid)) AS size, s.idx_scan AS scans
+        FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid LEFT JOIN pg_stat_all_indexes s ON s.indexrelid = x.indexrelid
+        WHERE x.indrelid = ${ql(fq())}::regclass ORDER BY 1`);
+      const con = await sql(`SELECT conname AS constraint, CASE contype WHEN 'p' THEN 'primary key' WHEN 'f' THEN 'foreign key' WHEN 'u' THEN 'unique' WHEN 'c' THEN 'check' WHEN 'x' THEN 'exclusion' ELSE contype::text END AS type, pg_get_constraintdef(oid) AS definition
+        FROM pg_constraint WHERE conrelid = ${ql(fq())}::regclass ORDER BY 2, 1`);
+      const ref = await sql(`SELECT conrelid::regclass::text AS "referenced by", conname AS constraint, pg_get_constraintdef(oid) AS definition
+        FROM pg_constraint WHERE contype = 'f' AND confrelid = ${ql(fq())}::regclass ORDER BY 1`);
+      if (cur !== me) return;
+      const a = document.createElement('div'), b = document.createElement('div'), c = document.createElement('div');
+      grid(a, idx); grid(b, con); grid(c, ref);
+      $('g-idx').innerHTML = `<div class="section">Indexes (${idx.rows.length})</div>${a.innerHTML}<div class="section">Constraints (${con.rows.length})</div>${b.innerHTML}<div class="section">Referenced by (${ref.rows.length})</div>${c.innerHTML}`;
+    } catch (e) { cur.loaded.idx = false; $('g-idx').innerHTML = ''; showErr(errMsg(e)); }
+  }
+  // definition tab: CREATE statement assembled from the catalog
+  async function loadDdl() {
+    const me = cur; cur.loaded.ddl = true; $('g-ddl').innerHTML = '<div class="empty">loading…</div>';
+    try {
+      let ddl;
+      if (cur.kind === 'v' || cur.kind === 'm') {
+        const r = await sql(`SELECT pg_get_viewdef(${ql(fq())}::regclass, true) AS def`);
+        ddl = `CREATE ${cur.kind === 'm' ? 'MATERIALIZED ' : ''}VIEW ${fq()} AS\n${r.rows[0][0]}`;
+      } else {
+        const cols = await sql(`SELECT '    ' || quote_ident(a.attname) || ' ' || format_type(a.atttypid, a.atttypmod) || COALESCE(' DEFAULT ' || pg_get_expr(d.adbin, d.adrelid), '') || CASE WHEN a.attnotnull THEN ' NOT NULL' ELSE '' END AS l
+          FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum WHERE a.attrelid = ${ql(fq())}::regclass AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum`);
+        const cons = await sql(`SELECT '    CONSTRAINT ' || quote_ident(conname) || ' ' || pg_get_constraintdef(oid) AS l FROM pg_constraint WHERE conrelid = ${ql(fq())}::regclass ORDER BY contype DESC, conname`);
+        const idx = await sql(`SELECT pg_get_indexdef(x.indexrelid) || ';' AS l FROM pg_index x WHERE x.indrelid = ${ql(fq())}::regclass AND NOT x.indisprimary AND NOT x.indisunique ORDER BY 1`);
+        ddl = `CREATE TABLE ${fq()} (\n${[...cols.rows, ...cons.rows].map(r => r[0]).join(',\n')}\n);` + (idx.rows.length ? '\n\n' + idx.rows.map(r => r[0]).join('\n') : '');
+      }
+      if (cur !== me) return;
+      $('g-ddl').innerHTML = `<pre class="ddl">${esc(ddl)}</pre>`;
+    } catch (e) { cur.loaded.ddl = false; $('g-ddl').innerHTML = ''; showErr(errMsg(e)); }
+  }
+
+  // ---- SQL tab ----
+  const history = [];
+  async function runSql(explain = false) {
+    let text = $('sql').value.trim().replace(/;\s*$/, '');
+    if (!text) return;
+    if (explain) text = 'EXPLAIN (FORMAT TEXT) ' + text;
+    $('s-sql').textContent = 'running…'; showErr('');
+    const t0 = performance.now();
+    try {
+      const r = await sql(text);
+      grid($('g-sql'), r, { rownum: 1 });
+      $('s-sql').textContent = `${r.rows.length} row(s)${r.truncated ? ' (cut at 1000 rows or 256 KiB: add a LIMIT or name fewer columns)' : ''} · ${Math.round(performance.now() - t0)} ms · via ${r.via || conn}`;
+      if (!explain) {
+        const i = history.indexOf(text); if (i >= 0) history.splice(i, 1);
+        history.unshift(text); history.length = Math.min(history.length, 15);
+        $('hist').innerHTML = '<option value="">history…</option>' + history.map((h, k) => `<option value="${k}">${esc(h.replace(/\s+/g, ' ').slice(0, 80))}</option>`).join('');
+      }
+    } catch (e) { $('s-sql').textContent = ''; $('g-sql').innerHTML = ''; showErr(errMsg(e)); }
+  }
+  $('run').onclick = () => runSql(false);
+  $('explain').onclick = () => runSql(true);
+  $('sql').onkeydown = e => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); runSql(false); } };
+  $('hist').onchange = () => { const k = $('hist').value; if (k !== '') $('sql').value = history[+k]; $('hist').value = ''; };
+
+  $('psize').value = [50, 100, 250, 500].includes(+CONFIG.pageSize) ? String(+CONFIG.pageSize) : '100';
+  loadSchema();
+})();
+</script>
+</body></html>

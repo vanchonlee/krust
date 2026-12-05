@@ -1,0 +1,20 @@
+{
+  "title": "Postgres browser",
+  "description": "Tables and views of one Postgres database: rows with a WHERE filter, columns, indexes, constraints and definitions, and a read-only SQL box with EXPLAIN.",
+  "requires": { "krust": 1, "connectors": { "postgres": 1 } },
+  "params": {
+    "connection": { "type": "connection", "connector": "postgres", "label": "Postgres" },
+    "pageSize": { "type": "number", "label": "Rows per page (50, 100, 250 or 500)", "default": 100 },
+    "maxTables": { "type": "number", "label": "Tables and views listed at most", "default": 1000 }
+  },
+  "reads": {
+    "krust_plugin__postgres__query": [
+      "current_database(), current_user, version(), pg_database_size()",
+      "pg_class, pg_namespace and obj_description: tables and views, with estimated rows and size",
+      "Rows of the table you open: SELECT * with your WHERE and sort, a page at a time; count(*) when you ask",
+      "pg_attribute, pg_attrdef, pg_index, pg_constraint, pg_stat_all_indexes, pg_get_viewdef(): columns, indexes, constraints, definitions",
+      "Any statement you type in the SQL tab, and EXPLAIN of it"
+    ]
+  },
+  "maintainer": "krust"
+}
