@@ -244,11 +244,11 @@
         <span class="spacer"></span><div>${roles}</div>
       </div>
       <div class="tiles">
-        ${tile('Nodes / data', `${h.number_of_nodes} <small>/ ${h.number_of_data_nodes}</small>`)}
+        ${tile('Nodes / data', `${fmtN(h.number_of_nodes)} <small>/ ${fmtN(h.number_of_data_nodes)}</small>`)}
         ${tile('Active shards', `${fmtN(h.active_shards)} <small>${fmtN(h.active_primary_shards)} pri</small>`)}
-        ${tile('Relocating / init', `${h.relocating_shards} / ${h.initializing_shards}`)}
-        ${tile('Unassigned', `<span class="${h.unassigned_shards ? 'red' : 'green'}">${h.unassigned_shards}</span> <small>delayed ${h.delayed_unassigned_shards}</small>`)}
-        ${tile('Pending tasks', `<span class="${h.number_of_pending_tasks ? 'yellow' : ''}">${h.number_of_pending_tasks}</span> <small>max wait ${h.task_max_waiting_in_queue_millis} ms</small>`)}
+        ${tile('Relocating / init', `${fmtN(h.relocating_shards)} / ${fmtN(h.initializing_shards)}`)}
+        ${tile('Unassigned', `<span class="${+h.unassigned_shards ? 'red' : 'green'}">${fmtN(h.unassigned_shards)}</span> <small>delayed ${fmtN(h.delayed_unassigned_shards)}</small>`)}
+        ${tile('Pending tasks', `<span class="${+h.number_of_pending_tasks ? 'yellow' : ''}">${fmtN(h.number_of_pending_tasks)}</span> <small>max wait ${fmtN(h.task_max_waiting_in_queue_millis)} ms</small>`)}
         ${tile('Active shards %', `${(+h.active_shards_percent_as_number).toFixed(1)}<small>%</small>`)}
         ${tile('Indices', `${fmtN(ix.count)} <small>${d.idx ? `<span class="green">${counts.green}</span> · <span class="yellow">${counts.yellow}</span> · <span class="red">${counts.red}</span>${closed ? ` · ${closed} closed` : ''}` : 'health by index too large to list'}</small>`)}
         ${tile('Documents', `${fmtN(ix.docs?.count)} <small>${fmtN(ix.docs?.deleted)} deleted</small>`)}

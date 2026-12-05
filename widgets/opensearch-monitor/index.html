@@ -156,6 +156,7 @@ const CONFIG = {
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const num = v => v == null || isNaN(v) ? '–' : Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : Math.abs(v) >= 1e4 ? (v / 1e3).toFixed(1) + 'k' : Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
   const int = v => v == null || isNaN(v) ? '–' : Math.round(v).toLocaleString('en-US');
+  const fin = v => { const x = Number(v); return v == null || v === '' || !Number.isFinite(x) ? null : x; };   // a number from the cluster, or null
   const bytes = v => { if (v == null || isNaN(v)) return '–'; const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']; let i = 0; while (Math.abs(v) >= 1024 && i < u.length - 1) { v /= 1024; i++; } return (i ? v.toFixed(v < 10 ? 1 : 0) : Math.round(v)) + ' ' + u[i]; };
   const ms = v => v == null || isNaN(v) ? '–' : v >= 100 ? Math.round(v) + ' ms' : v >= 1 ? v.toFixed(1) + ' ms' : v.toFixed(2) + ' ms';
   const pct = v => v == null || isNaN(v) ? '–' : Math.round(v) + '%';
@@ -204,7 +205,7 @@ const CONFIG = {
   let wm = { low: '85%', high: '90%', flood: '95%' };
   const procs = new Map();   // node id -> allocated processors
   async function readProcs() {
-    try { const r = await os('/_nodes/os', { filter_path: 'nodes.*.os.allocated_processors' }); for (const [id, n] of Object.entries(r.nodes || {})) procs.set(id, n.os?.allocated_processors); } catch { /* CPU % stays empty */ }
+    try { const r = await os('/_nodes/os', { filter_path: 'nodes.*.os.allocated_processors' }); for (const [id, n] of Object.entries(r.nodes || {})) procs.set(id, fin(n.os?.allocated_processors)); } catch { /* CPU % stays empty */ }
   }
   async function readSettings() {
     try {
@@ -302,18 +303,18 @@ const CONFIG = {
         const ns = nr.value;
         const list = Object.entries(ns.nodes || {}).map(([id, n]) => {
           const fs = n.fs?.total || {}, p = prevNodes?.get(id);
-          const young = Object.entries(n.jvm?.gc?.collectors || {}).filter(([k]) => !/old/i.test(k)).reduce((x, [, v]) => x + (v.collection_count || 0), 0);
-          const old = n.jvm?.gc?.collectors?.old?.collection_count || 0;
+          const young = Object.entries(n.jvm?.gc?.collectors || {}).filter(([k]) => !/old/i.test(k)).reduce((x, [, v]) => x + (fin(v?.collection_count) || 0), 0);
+          const old = fin(n.jvm?.gc?.collectors?.old?.collection_count) || 0;
           const wr = n.thread_pool?.write || {}, se = n.thread_pool?.search || {};
           return {
-            id, name: n.name, host: n.host, roles: n.roles || [],
-            heap: n.jvm?.mem?.heap_used_percent, heapUsed: n.jvm?.mem?.heap_used_in_bytes, heapMax: n.jvm?.mem?.heap_max_in_bytes,
-            cpuMs: n.process?.cpu?.total_in_millis, cores: p && n.process?.cpu?.total_in_millis >= p.cpuMs ? (n.process.cpu.total_in_millis - p.cpuMs) / 1000 / (t - p.t) : null, procs: procs.get(id), load: n.os?.cpu?.load_average?.['1m'], ram: n.os?.mem?.used_percent,
-            diskTotal: fs.total_in_bytes, diskAvail: fs.available_in_bytes, disk: fs.total_in_bytes ? (1 - fs.available_in_bytes / fs.total_in_bytes) * 100 : null,
-            docs: n.indices?.docs?.count, young, old,
+            id, name: n.name, host: n.host, roles: Array.isArray(n.roles) ? n.roles.map(String) : [],
+            heap: fin(n.jvm?.mem?.heap_used_percent), heapUsed: fin(n.jvm?.mem?.heap_used_in_bytes), heapMax: fin(n.jvm?.mem?.heap_max_in_bytes),
+            cpuMs: fin(n.process?.cpu?.total_in_millis), cores: p && p.cpuMs != null && fin(n.process?.cpu?.total_in_millis) >= p.cpuMs ? (fin(n.process.cpu.total_in_millis) - p.cpuMs) / 1000 / (t - p.t) : null, procs: procs.get(id), load: fin(n.os?.cpu?.load_average?.['1m']), ram: fin(n.os?.mem?.used_percent),
+            diskTotal: fin(fs.total_in_bytes), diskAvail: fin(fs.available_in_bytes), disk: fin(fs.total_in_bytes) && fin(fs.available_in_bytes) != null ? (1 - fs.available_in_bytes / fs.total_in_bytes) * 100 : null,
+            docs: fin(n.indices?.docs?.count), young, old,
             youngRate: p && young >= p.young ? (young - p.young) / (t - p.t) * 60 : null, oldNew: p ? old - p.old : 0,
-            wq: wr.queue, wa: wr.active, wrej: wr.rejected, wrejNew: p ? (wr.rejected || 0) - p.wrej : 0,
-            sq: se.queue, sa: se.active, srej: se.rejected, srejNew: p ? (se.rejected || 0) - p.srej : 0, t,
+            wq: fin(wr.queue), wa: fin(wr.active), wrej: fin(wr.rejected), wrejNew: p ? (fin(wr.rejected) || 0) - (p.wrej || 0) : 0,
+            sq: fin(se.queue), sa: fin(se.active), srej: fin(se.rejected), srejNew: p ? (fin(se.rejected) || 0) - (p.srej || 0) : 0, t,
           };
         }).sort((x, y) => String(x.name).localeCompare(String(y.name), undefined, { numeric: true }));
         for (const n of list) n.cpu = n.cores != null && n.procs ? n.cores / n.procs * 100 : null;
@@ -344,16 +345,16 @@ const CONFIG = {
     return from < 0 ? null : Math.max(...H[k].slice(from));
   }
   function renderTop() {
-    const h = health || {}, st = h.status || 'unknown';
+    const h = health || {}, st = /^(green|yellow|red)$/.test(h.status) ? h.status : 'unknown';
     $('h-health').className = 'hero ' + st;
     $('health').innerHTML = `<span class="c-${st}">${esc(st.toUpperCase())}</span>`;
-    $('health-nodes').textContent = h.number_of_nodes != null ? `${h.number_of_nodes} node${h.number_of_nodes === 1 ? '' : 's'}` : '';
-    const total = (h.active_shards || 0) + (h.unassigned_shards || 0) + (h.initializing_shards || 0) + (h.relocating_shards || 0);
+    $('health-nodes').textContent = fin(h.number_of_nodes) != null ? `${int(h.number_of_nodes)} node${+h.number_of_nodes === 1 ? '' : 's'}` : '';
+    const total = (fin(h.active_shards) || 0) + (fin(h.unassigned_shards) || 0) + (fin(h.initializing_shards) || 0) + (fin(h.relocating_shards) || 0);
     const bits = [`${int(h.active_shards)}/${int(total)} shards`];
-    if (h.unassigned_shards) bits.push(`<span class="c-${st === 'red' ? 'red' : 'yellow'}">${h.unassigned_shards} unassigned</span>`);
-    if (h.initializing_shards) bits.push(`${h.initializing_shards} initializing`);
-    if (h.relocating_shards) bits.push(`${h.relocating_shards} relocating`);
-    bits.push(h.number_of_pending_tasks ? `<span class="c-yellow">${h.number_of_pending_tasks} pending tasks</span>` : '0 pending');
+    if (fin(h.unassigned_shards)) bits.push(`<span class="c-${st === 'red' ? 'red' : 'yellow'}">${int(h.unassigned_shards)} unassigned</span>`);
+    if (fin(h.initializing_shards)) bits.push(`${int(h.initializing_shards)} initializing`);
+    if (fin(h.relocating_shards)) bits.push(`${int(h.relocating_shards)} relocating`);
+    bits.push(fin(h.number_of_pending_tasks) ? `<span class="c-yellow">${int(h.number_of_pending_tasks)} pending tasks</span>` : '0 pending');
     $('health-d').innerHTML = bits.join(' · ');
     $('ix').textContent = rates ? num(rates.ix) : '–';
     $('sr').textContent = rates ? num(rates.sr) : '–';
@@ -389,9 +390,9 @@ const CONFIG = {
         <td class="n">${pct(n.ram)}</td>
         <td title="${esc(dTitle)}">${meter(n.disk, lo ?? 85, hi ?? 90, [{ v: lo, c: '', t: 'low watermark ' + wm.low }, { v: hi, c: 'hi', t: 'high watermark ' + wm.high }, { v: fl, c: 'fl', t: 'flood stage ' + wm.flood }])}<span class="${dcls}">${pct(n.disk)}</span></td>
         <td class="n">${int(n.docs)}</td>
-        <td class="n">${n.youngRate == null ? '–' : num(n.youngRate) + '/min'}${n.oldNew > 0 ? ` <span class="crit-t">old +${n.oldNew}</span>` : ''}</td>
-        <td class="n">${n.wa ?? 0}/${n.wq ?? 0} · <span class="${n.wrejNew > 0 ? 'crit-t' : n.wrej ? 'warn-t' : 'muted'}">${int(n.wrej)}</span></td>
-        <td class="n">${n.sa ?? 0}/${n.sq ?? 0} · <span class="${n.srejNew > 0 ? 'crit-t' : n.srej ? 'warn-t' : 'muted'}">${int(n.srej)}</span></td></tr>`;
+        <td class="n">${n.youngRate == null ? '–' : num(n.youngRate) + '/min'}${n.oldNew > 0 ? ` <span class="crit-t">old +${int(n.oldNew)}</span>` : ''}</td>
+        <td class="n">${int(n.wa ?? 0)}/${int(n.wq ?? 0)} · <span class="${n.wrejNew > 0 ? 'crit-t' : n.wrej ? 'warn-t' : 'muted'}">${int(n.wrej)}</span></td>
+        <td class="n">${int(n.sa ?? 0)}/${int(n.sq ?? 0)} · <span class="${n.srejNew > 0 ? 'crit-t' : n.srej ? 'warn-t' : 'muted'}">${int(n.srej)}</span></td></tr>`;
     }
     $('nodes').innerHTML = html + '</tbody></table>';
   }
