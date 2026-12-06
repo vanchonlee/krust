@@ -1,0 +1,17 @@
+{
+  "title": "Redis explorer",
+  "description": "Browse the keys of one Redis server and read their values, with its throughput, memory, clients and slow log.",
+  "requires": { "krust": 1, "connectors": { "redis": 1 } },
+  "params": {
+    "connection": { "type": "connection", "connector": "redis", "label": "Redis" },
+    "separator": { "type": "string", "label": "Key namespace separator", "default": ":" }
+  },
+  "reads": {
+    "krust_plugin__redis__command": [
+      "INFO", "DBSIZE", "SCAN", "TYPE", "TTL", "OBJECT ENCODING", "MEMORY USAGE",
+      "GET", "GETRANGE", "STRLEN", "HLEN", "LLEN", "SCARD", "ZCARD", "XLEN",
+      "HSCAN", "LRANGE", "SSCAN", "ZRANGE", "XRANGE", "SLOWLOG GET", "SLOWLOG LEN"
+    ]
+  },
+  "maintainer": "krust"
+}

@@ -1,0 +1,28 @@
+{
+  "title": "MongoDB monitor",
+  "description": "Connections, queues, WiredTiger cache, documents examined per returned, network and running operations of one MongoDB server, with its pods and volume from Prometheus.",
+  "requires": { "krust": 1, "connectors": { "mongodb": 1 } },
+  "params": {
+    "connection": { "type": "connection", "connector": "mongodb", "label": "MongoDB" },
+    "prometheus": { "type": "prometheus", "label": "Prometheus", "default": null },
+    "namespace": { "type": "namespace", "label": "Namespace of the server's pods" },
+    "pod": { "type": "string", "label": "Its pods' names, a regular expression", "default": "mongodb-[a-z0-9]+(-[a-z0-9]+)?" },
+    "pvc": { "type": "string", "label": "Its data volumes' claims, a regular expression", "default": ".*mongodb.*" },
+    "every": { "type": "number", "label": "Seconds between polls (2, 5, 10 or 30)", "default": 5 },
+    "window": { "type": "number", "label": "Seconds of chart history (300, 900 or 1800)", "default": 900 }
+  },
+  "reads": {
+    "krust_plugin__mongodb__command": [
+      "serverStatus, without its large sections; wiredTiger every third poll",
+      "aggregate with $currentOp (no idle connections, at most 100 operations)",
+      "dbStats of the connection's database, for the filesystem's size"
+    ],
+    "prometheus": [
+      "kube_pod_info", "kube_pod_status_ready", "kube_pod_container_status_restarts_total",
+      "kube_pod_container_status_last_terminated_reason", "kube_pod_container_resource_limits",
+      "container_cpu_usage_seconds_total", "container_memory_working_set_bytes",
+      "kubelet_volume_stats_used_bytes", "kubelet_volume_stats_capacity_bytes"
+    ]
+  },
+  "maintainer": "krust"
+}

@@ -1,0 +1,556 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="_lib/uPlot.min.css">
+<script src="_lib/uPlot.iife.min.js"></script>
+<style>
+  :root {
+    --pane: color-mix(in srgb, var(--krust-fg) 3.5%, transparent);
+    --pane2: color-mix(in srgb, var(--krust-fg) 6%, transparent);
+    --hover: color-mix(in srgb, var(--krust-fg) 7%, transparent);
+    --sel: color-mix(in srgb, var(--krust-accent) 24%, transparent);
+    --red: #ff8a84; --amber: #f5c26b; --green: #6fd08c;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: transparent; color: var(--krust-fg); font: 12px var(--krust-font); overflow: hidden; }
+  body { display: flex; flex-direction: column; padding: 10px 12px; gap: 8px; -webkit-user-select: none; user-select: none; cursor: default; }
+  ::-webkit-scrollbar { width: 9px; height: 9px; }
+  ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--krust-fg) 18%, transparent); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
+  header { display: flex; align-items: center; gap: 8px; }
+  h1 { font-size: 14px; margin: 0; display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+  .sub { color: var(--krust-muted); font: 11px var(--krust-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .sp { flex: 1; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); display: inline-block; flex: none; }
+  .dot.live { animation: pulse 1.6s ease-in-out infinite; } .dot.paused { background: var(--krust-muted); } .dot.bad { background: var(--red); }
+  @keyframes pulse { 50% { opacity: .35; } }
+  select, .btn { font: 11px var(--krust-font); color: var(--krust-fg); background: var(--pane2); border: 1px solid transparent; border-radius: 6px; height: 22px; padding: 0 7px; outline: none; }
+  select:focus { border-color: var(--krust-accent); }
+  select option { background: var(--krust-bg); }
+  .btn:hover { background: var(--hover); } .btn.on { background: var(--sel); }
+  #error { color: var(--red); font: 11px var(--krust-mono); }
+  #error:empty { display: none; }
+
+  .heroes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; flex: none; }
+  @media (max-width: 720px) { .heroes { grid-template-columns: repeat(2, 1fr); } }
+  .hero { border: 1px solid var(--krust-grid); border-radius: 9px; padding: 8px 11px; background: var(--pane); min-width: 0; }
+  .hero .k { color: var(--krust-muted); font-size: 9.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; display: flex; justify-content: space-between; gap: 6px; }
+  .hero .v { font: 600 26px/1.15 var(--krust-mono); white-space: nowrap; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; }
+  .hero .v small { font-size: 13px; color: var(--krust-muted); font-weight: 500; }
+  .hero .d { color: var(--krust-muted); font: 10.5px var(--krust-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .hero.green { border-color: color-mix(in srgb, var(--green) 45%, transparent); }
+  .hero.yellow { border-color: color-mix(in srgb, var(--amber) 60%, transparent); background: color-mix(in srgb, var(--amber) 7%, transparent); }
+  .hero.red { border-color: color-mix(in srgb, var(--red) 60%, transparent); background: color-mix(in srgb, var(--red) 8%, transparent); }
+  .c-green { color: var(--green); } .c-yellow { color: var(--amber); } .c-red { color: var(--red); }
+
+  .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: 1; min-height: 130px; }
+  .card { border: 1px solid var(--krust-grid); border-radius: 9px; padding: 6px 10px 4px; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  .card .ch { display: flex; gap: 10px; align-items: baseline; font-size: 10.5px; color: var(--krust-muted); white-space: nowrap; overflow: hidden; }
+  .card .ch b { font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; }
+  .card .ch .hv { margin-left: auto; font-family: var(--krust-mono); overflow: hidden; text-overflow: ellipsis; }
+  .lg { font: 10.5px var(--krust-mono); display: inline-flex; gap: 9px; }
+  .lg span { white-space: nowrap; } .lg i { display: inline-block; width: 10px; height: 2px; margin-right: 4px; vertical-align: 3px; }
+  .lg i.dash { background: none !important; border-top: 2px dashed; height: 0; }
+  .chart { flex: 1; min-height: 0; }
+
+  .panel { border: 1px solid var(--krust-grid); border-radius: 9px; display: flex; flex-direction: column; overflow: hidden; min-height: 0; }
+  .nodes { flex: none; max-height: 132px; }
+  .indices { flex: 1.3; min-height: 130px; }
+  .qh { display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: var(--pane); border-bottom: 1px solid var(--krust-grid); flex: none; }
+  .qh b { font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--krust-muted); }
+  .qh label { color: var(--krust-muted); font-size: 11px; display: flex; gap: 4px; align-items: center; white-space: nowrap; }
+  .qh input[type=search] { height: 22px; border-radius: 5px; border: 1px solid var(--krust-grid); background: transparent; color: var(--krust-fg); padding: 0 7px; outline: none; font: 11px var(--krust-mono); width: 150px; }
+  .qh input[type=search]:focus { border-color: var(--krust-accent); }
+  .tbody { flex: 1; min-height: 0; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font: 11px var(--krust-mono); }
+  th { text-align: left; color: var(--krust-muted); font: 600 9.5px var(--krust-font); text-transform: uppercase; letter-spacing: .04em; position: sticky; top: 0; background: var(--krust-bg); padding: 5px 8px; border-bottom: 1px solid var(--krust-grid); z-index: 1; white-space: nowrap; }
+  .indices th { cursor: pointer; } .indices th:hover, th.sorted { color: var(--krust-fg); }
+  th.sorted::after { content: ' ▾'; } th.sorted.asc::after { content: ' ▴'; }
+  td { padding: 4px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px; }
+  tbody tr:hover td { background: var(--hover); }
+  tr.sel td { background: var(--sel) !important; }
+  td.n, th.n { text-align: right; }
+  td.nn { max-width: 210px; direction: rtl; text-align: left; }
+  .delta { font-size: 10px; margin-left: 5px; }
+  .up { color: var(--green); } .down { color: var(--red); }
+  .flash td.docs { animation: flash 1.4s ease-out; }
+  @keyframes flash { from { background: color-mix(in srgb, var(--green) 25%, transparent); } }
+  .bar { display: inline-block; height: 6px; border-radius: 3px; background: var(--krust-accent); vertical-align: middle; margin-right: 6px; opacity: .8; }
+  .meter { display: inline-block; position: relative; width: 54px; height: 7px; border-radius: 4px; background: var(--pane2); vertical-align: middle; margin-right: 6px; overflow: visible; }
+  .meter > span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--krust-accent); }
+  .meter > span.warn { background: var(--amber); } .meter > span.crit { background: var(--red); }
+  .meter > em { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--krust-muted); }
+  .meter > em.hi { background: var(--amber); } .meter > em.fl { background: var(--red); }
+  .hb { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+  .hb.green { background: var(--green); } .hb.yellow { background: var(--amber); } .hb.red { background: var(--red); } .hb.none { background: var(--krust-muted); }
+  .role { display: inline-block; font: 600 9px var(--krust-font); padding: 0 4px; border-radius: 3px; background: var(--pane2); color: var(--krust-muted); margin-right: 3px; }
+  svg.spark { vertical-align: middle; }
+  .muted { color: var(--krust-muted); }
+  .warn-t { color: var(--amber); } .crit-t { color: var(--red); }
+  .empty { color: var(--krust-muted); padding: 18px; text-align: center; }
+  #menu { position: fixed; display: none; z-index: 10; min-width: 170px; padding: 4px; border-radius: 8px; background: var(--krust-bg); border: 1px solid var(--krust-grid); box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+  #menu div { padding: 5px 10px; border-radius: 5px; font-size: 12px; }
+  #menu div:hover { background: var(--sel); }
+  /* A small tile: the parts keep the room they need and the tile scrolls. */
+  @media (max-height: 560px), (max-width: 560px) { body { overflow: auto; } header { flex-wrap: wrap; } }
+</style></head>
+<body>
+  <header>
+    <h1><span class="dot live" id="dot"></span>OpenSearch monitor</h1>
+    <span class="sub" id="sub">connecting…</span>
+    <span class="sp"></span>
+    <select id="every" title="Poll interval"><option value="2">2 s</option><option value="5" selected>5 s</option><option value="10">10 s</option></select>
+    <select id="win" title="Chart window"><option value="120">2 min</option><option value="300" selected>5 min</option><option value="900">15 min</option></select>
+    <button class="btn" id="pause" title="Pause / resume (P)">❚❚</button>
+  </header>
+  <div id="error"></div>
+
+  <div class="heroes">
+    <div class="hero" id="h-health" title="GET _cluster/health"><div class="k"><span>Cluster health</span><span id="health-nodes"></span></div><div class="v" id="health">–</div><div class="d" id="health-d"></div></div>
+    <div class="hero" title="Documents indexed per second into primary shards, and the average time per document"><div class="k"><span>Indexing / s</span><span id="ix-peak"></span></div><div class="v" id="ix">–</div><div class="d" id="ix-d"></div></div>
+    <div class="hero" title="Search query phases per second, counted per shard (a search over 5 shards counts 5), and their average time"><div class="k"><span>Search / s</span><span id="sr-peak"></span></div><div class="v" id="sr">–</div><div class="d" id="sr-d"></div></div>
+    <div class="hero" title="Documents in primary shards of the indices shown below"><div class="k"><span>Documents</span></div><div class="v" id="docs">–</div><div class="d" id="docs-d"></div></div>
+  </div>
+
+  <div class="charts">
+    <div class="card">
+      <div class="ch"><b>Throughput / s</b><span class="lg" id="lg-ops"></span><span class="hv" id="hv-ops"></span></div>
+      <div class="chart" id="c-ops"></div>
+    </div>
+    <div class="card">
+      <div class="ch"><b>JVM heap &amp; CPU %</b><span class="lg" id="lg-res"></span><span class="hv" id="hv-res"></span></div>
+      <div class="chart" id="c-res"></div>
+    </div>
+  </div>
+
+  <div class="panel nodes">
+    <div class="tbody" id="nodes"><div class="empty">Loading nodes…</div></div>
+  </div>
+
+  <div class="panel indices">
+    <div class="qh"><b>Indices</b><span class="sub" id="i-sub"></span><span class="sp"></span>
+      <input type="search" id="filter" placeholder="Filter" spellcheck="false">
+      <label title="Show indices whose names start with a dot (security, plugins)"><input type="checkbox" id="sys"> system</label></div>
+    <div class="tbody" id="indices"><div class="empty">Loading indices…</div></div>
+  </div>
+  <div id="menu"></div>
+
+<script>
+// Needs: an OpenSearch Operations connection in Krust (plugin "opensearch-operations"). Sends GET only:
+// /, _cluster/health, _cluster/settings, _nodes/stats, _nodes/os, _stats and _cat/indices.
+// Defaults are the test lab's (widget-dev/lab). Values Krust fills in from widget.json's params come last.
+const CONFIG = {
+  connection: 'krust-lab-opensearch-widget-lab',   // the lab's https://opensearch.widget-lab.svc.cluster.local:9200
+  indices: '*',           // the index pattern the Indices table and the Documents total read, such as logs-*,orders
+  every: 5,               // seconds between polls of health, nodes and cluster-wide rates: 2, 5 or 10
+  indexEvery: 10,         // seconds between refreshes of the Indices table
+  settingsEvery: 300,     // seconds between reads of the disk watermarks and processor counts
+  sparkPoints: 30,        // document-count samples kept per index
+  heapWarn: 75, heapCrit: 90,   // JVM heap %: amber, red
+  cpuWarn: 80, cpuCrit: 95,     // CPU % of the processors OpenSearch may use: amber, red
+  ...((window.krust && krust.config) || {}),
+};
+
+(async () => {
+  await krust.ready;
+  const $ = id => document.getElementById(id);
+  const T = () => krust.theme;
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const num = v => v == null || isNaN(v) ? '–' : Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : Math.abs(v) >= 1e4 ? (v / 1e3).toFixed(1) + 'k' : Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
+  const int = v => v == null || isNaN(v) ? '–' : Math.round(v).toLocaleString('en-US');
+  const shortName = n => String(n).length <= 16 ? String(n) : '…' + String(n).slice(-12);   // a node's name in a legend
+  const fin = v => { const x = Number(v); return v == null || v === '' || !Number.isFinite(x) ? null : x; };   // a number from the cluster, or null
+  const bytes = v => { if (v == null || isNaN(v)) return '–'; const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']; let i = 0; while (Math.abs(v) >= 1024 && i < u.length - 1) { v /= 1024; i++; } return (i ? v.toFixed(v < 10 ? 1 : 0) : Math.round(v)) + ' ' + u[i]; };
+  const ms = v => v == null || isNaN(v) ? '–' : v >= 100 ? Math.round(v) + ' ms' : v >= 1 ? v.toFixed(1) + ' ms' : v.toFixed(2) + ' ms';
+  const pct = v => v == null || isNaN(v) ? '–' : Math.round(v) + '%';
+  const conn = CONFIG.connection;
+  const PATTERN = String(CONFIG.indices || '*').split(',').map(s => encodeURIComponent(s.trim())).filter(Boolean).join(',') || '*';
+  const secs = (v, d, min) => Math.max(min, +v || d);
+  // Names come from the data, and anyone who can write to the cluster picks them. krust.report's text
+  // goes back to Claude: quote names, short and in a plain character set, so they read as data.
+  const quoted = s => JSON.stringify(String(s).replace(/[^\w.:\/@#{}*-]/g, '?').slice(0, 60));
+  const why = e => (e && (e.message || e.code)) || String(e);
+
+  // ---- requests ---------------------------------------------------------------------------------
+  // The tool answers with text: "Status: 200 OK\nHeaders: …\n\n<body>". An HTTP error can come back as a
+  // tool error holding the same text. Krust passes at most 64 KB of an answer to a widget, and marks the cut.
+  const CUT = '... [Response truncated] ...';
+  async function os(path, query, hint = '') {
+    let r;
+    try { r = await krust.call('krust_plugin__opensearch_operations__request', { target: conn, method: 'GET', path, ...(query ? { query } : {}) }); }
+    catch (e) { const m = String(e?.message || e); const k = m.indexOf('Status:'); if (k < 0) throw e; r = m.slice(k); }
+    if (r && typeof r === 'object' && typeof r.text !== 'string' && !Array.isArray(r.content)) return r;
+    const s = typeof r === 'string' ? r : (r.text ?? r.content.map(c => c.text || '').join(''));
+    const m = /^Status:\s*(\d+)/.exec(s), status = m ? +m[1] : 200;
+    let body = s;
+    if (m) { const k = s.indexOf('\n\n'); body = k < 0 ? '' : s.slice(k + 2); }
+    const j = body.lastIndexOf('\n\n[[artifact'); if (j >= 0) body = body.slice(0, j);
+    body = body.trim();
+    const cut = body.endsWith(CUT); if (cut) body = body.slice(0, -CUT.length).trim();
+    if (status >= 400) {
+      let reason = body.slice(0, 200);
+      try { const x = JSON.parse(body); reason = x?.error?.reason || x?.error?.type || reason; } catch {}
+      throw new Error(`${path} → HTTP ${status}: ${reason}`);
+    }
+    if (cut) throw new Error(`${path}: the answer is larger than the 64 KB Krust passes to a widget.${hint ? ' ' + hint : ''}`);
+    try { return JSON.parse(body); } catch { throw new Error(`${path}: the answer is not JSON: ${body.slice(0, 160)}`); }
+  }
+  const NARROW = `Narrow the index pattern (parameter indices, now ${CONFIG.indices}).`;
+
+  const NODE_FILTER = ['name', 'roles', 'host', 'jvm.mem.heap_used_percent', 'jvm.mem.heap_used_in_bytes', 'jvm.mem.heap_max_in_bytes', 'jvm.gc.collectors',
+    'os.cpu.load_average', 'os.mem.used_percent', 'process.cpu', 'fs.total', 'indices.docs', 'indices.indexing.index_total',
+    'thread_pool.write.queue', 'thread_pool.write.rejected', 'thread_pool.write.active', 'thread_pool.search.queue', 'thread_pool.search.rejected', 'thread_pool.search.active']
+    .map(p => 'nodes.*.' + p).join(',');
+  const ALL_FILTER = '_all.primaries.indexing.index_total,_all.primaries.indexing.index_time_in_millis,_all.total.search.query_total,_all.total.search.query_time_in_millis,_all.total.search.fetch_total,_all.total.get.total';
+
+  // ---- disk watermarks --------------------------------------------------------------------------
+  // OpenSearch's defaults, kept when _cluster/settings cannot be read (a stricter policy in Krust, say).
+  let wm = { low: '85%', high: '90%', flood: '95%' };
+  const procs = new Map();   // node id -> allocated processors
+  async function readProcs() {
+    try { const r = await os('/_nodes/os', { filter_path: 'nodes.*.os.allocated_processors' }); for (const [id, n] of Object.entries(r.nodes || {})) procs.set(id, fin(n.os?.allocated_processors)); } catch { /* CPU % stays empty */ }
+  }
+  async function readSettings() {
+    try {
+      const s = await os('/_cluster/settings', { include_defaults: true, filter_path: '*.cluster.routing.allocation.disk.watermark' });
+      const pick = k => s.transient?.cluster?.routing?.allocation?.disk?.watermark?.[k] ?? s.persistent?.cluster?.routing?.allocation?.disk?.watermark?.[k] ?? s.defaults?.cluster?.routing?.allocation?.disk?.watermark?.[k];
+      wm = { low: pick('low') || wm.low, high: pick('high') || wm.high, flood: pick('flood_stage') || wm.flood };
+    } catch { /* keep the defaults */ }
+  }
+  // A watermark is "85%" (used), "0.85" (ratio) or "50gb" (free space left): turn it into % used of this disk.
+  function wmPct(v, total) {
+    const s = String(v).trim().toLowerCase();
+    if (s.endsWith('%')) return parseFloat(s);
+    if (/^[\d.]+$/.test(s)) return parseFloat(s) <= 1 ? parseFloat(s) * 100 : null;
+    const m = /^([\d.]+)\s*(b|kb|mb|gb|tb|pb)$/.exec(s);
+    if (!m || !total) return null;
+    const free = parseFloat(m[1]) * 1024 ** ['b', 'kb', 'mb', 'gb', 'tb', 'pb'].indexOf(m[2]);
+    return Math.max(0, 100 - free / total * 100);
+  }
+
+  // ---- history and charts -----------------------------------------------------------------------
+  const H = { t: [], ix: [], sr: [], ft: [], get: [] };
+  const R = { t: [], series: new Map() };   // node -> { heap: [], cpu: [] }
+  let lastT = Date.now() / 1000, pOps = null, pRes = null;
+  const col = i => T()['--krust-series-' + i];
+  const sizeOf = el => ({ width: Math.max(100, el.clientWidth), height: Math.max(60, el.clientHeight) });
+  const timeFmt = t => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const OPS = [['ix', 'index', 1], ['sr', 'search', 2], ['ft', 'fetch', 5], ['get', 'get', 4]];
+  function axes(fmt) {
+    const th = T(), mono = th['--krust-mono'] || 'monospace';
+    const ax = { stroke: th['--krust-muted'], grid: { stroke: th['--krust-grid'], width: 1 }, ticks: { show: false }, font: `10px ${mono}` };
+    return [{ ...ax, space: 80, values: (u, v) => v.map(timeFmt) }, { ...ax, size: 40, values: (u, v) => v.map(fmt) }];
+  }
+  const xScale = () => ({ time: true, range: () => [lastT - +$('win').value, lastT] });
+  function makeOps() {
+    if (pOps) pOps.destroy();
+    pOps = new uPlot({
+      ...sizeOf($('c-ops')), legend: { show: false }, padding: [6, 6, 0, 0], cursor: { drag: { x: false, y: false }, points: { size: 5 } },
+      scales: { x: xScale(), y: { range: (u, mn, mx) => [0, Math.max(2, (mx || 0) * 1.2)] } }, axes: axes(num),
+      series: [{}, ...OPS.map(([k, l, c]) => ({ label: l, stroke: col(c), width: 1.6, points: { show: false } }))],
+      hooks: { setCursor: [u => { const i = u.cursor.idx; $('hv-ops').textContent = i == null || u.data[0][i] == null ? '' : timeFmt(u.data[0][i]) + ' · ' + OPS.map(([k, l], j) => `${l} ${num(u.data[j + 1][i])}`).join(' · '); }] },
+    }, [H.t, ...OPS.map(([k]) => H[k])], $('c-ops'));
+    $('lg-ops').innerHTML = OPS.map(([k, l, c]) => `<span><i style="background:var(--krust-series-${c})"></i>${l}</span>`).join('');
+  }
+  function resData() { const d = [R.t]; for (const s of R.series.values()) d.push(s.heap, s.cpu); return d; }
+  function makeRes() {
+    if (pRes) pRes.destroy();
+    const names = [...R.series.keys()], ser = [{}];
+    names.forEach((n, i) => {
+      const c = col(i % 8 + 1);
+      ser.push({ label: n + ' heap', stroke: c, width: 1.6, points: { show: false } }, { label: n + ' cpu', stroke: c, width: 1.2, dash: [4, 3], points: { show: false } });
+    });
+    pRes = new uPlot({
+      ...sizeOf($('c-res')), legend: { show: false }, padding: [6, 6, 0, 0], cursor: { drag: { x: false, y: false }, points: { size: 5 } },
+      scales: { x: xScale(), y: { range: [0, 100] } }, axes: axes(v => v + '%'), series: ser,
+      hooks: { setCursor: [u => { const i = u.cursor.idx; $('hv-res').textContent = i == null || u.data[0][i] == null ? '' : timeFmt(u.data[0][i]) + ' · ' + names.map((n, j) => `${names.length > 1 ? shortName(n) + ' ' : ''}heap ${pct(u.data[1 + j * 2][i])} cpu ${pct(u.data[2 + j * 2][i])}`).join(' · '); }] },
+    }, resData(), $('c-res'));
+    $('lg-res').innerHTML = names.length > 1
+      ? names.map((n, i) => `<span title="${esc(n)}"><i style="background:var(--krust-series-${i % 8 + 1})"></i>${esc(shortName(n))}</span>`).join('') + '<span class="muted"><i style="background:var(--krust-muted)"></i>heap</span><span class="muted"><i class="dash" style="border-color:var(--krust-muted)"></i>cpu</span>'
+      : `<span><i style="background:var(--krust-series-1)"></i>heap</span><span><i class="dash" style="border-color:var(--krust-series-1)"></i>cpu</span>`;
+  }
+  new ResizeObserver(() => pOps && pOps.setSize(sizeOf($('c-ops')))).observe($('c-ops'));
+  new ResizeObserver(() => pRes && pRes.setSize(sizeOf($('c-res')))).observe($('c-res'));
+
+  // ---- fast poll: health, node stats, cluster-wide counters -------------------------------------
+  let prev = null, prevNodes = null, paused = false, timer = null, inflight = false;
+  let health = null, nodes = [], rates = null, info = null, seriesBefore = '';
+  const errs = {};
+  const showErr = () => { const m = Object.values(errs).join(' · '); $('error').textContent = m; $('dot').className = 'dot ' + (m ? 'bad' : paused ? 'paused' : 'live'); };
+
+  async function poll() {
+    timer = null;
+    if (paused || inflight) return;
+    inflight = true;
+    try {
+      const [hr, nr, ar] = await Promise.allSettled([os('/_cluster/health'), os('/_nodes/stats/jvm,os,fs,indices,thread_pool,process', { filter_path: NODE_FILTER }, 'There are too many nodes for one answer.'), os('/_stats/indexing,search,get', { filter_path: ALL_FILTER, expand_wildcards: 'all' })]);
+      const t = Date.now() / 1000;
+      // Each read stands alone: when one fails, the others still show, and the failure is named.
+      if (hr.status === 'fulfilled') { health = hr.value; delete errs.health; } else errs.health = why(hr.reason);
+      if (ar.status === 'fulfilled') {
+        delete errs.rates;
+        const all = ar.value;
+        const a = all._all || {};
+        const s = { t, ix: a.primaries?.indexing?.index_total || 0, ixMs: a.primaries?.indexing?.index_time_in_millis || 0, sr: a.total?.search?.query_total || 0, srMs: a.total?.search?.query_time_in_millis || 0, ft: a.total?.search?.fetch_total || 0, get: a.total?.get?.total || 0 };
+        if (prev && ['ix', 'sr', 'ft', 'get'].every(k => s[k] >= prev[k])) {
+          const dt = t - prev.t, d = k => s[k] - prev[k];
+          rates = { ix: d('ix') / dt, sr: d('sr') / dt, ft: d('ft') / dt, get: d('get') / dt, ixLat: d('ix') > 0 ? d('ixMs') / d('ix') : null, srLat: d('sr') > 0 ? d('srMs') / d('sr') : null };
+          H.t.push(t); for (const k of ['ix', 'sr', 'ft', 'get']) H[k].push(rates[k]);
+        } else if (prev) { for (const k in H) H[k].length = 0; rates = null; }   // counters went back: indices deleted or nodes restarted
+        prev = s;
+      } else { errs.rates = why(ar.reason); rates = null; }
+
+      // Nodes
+      if (nr.status === 'fulfilled') {
+        delete errs.nodes;
+        const ns = nr.value;
+        const list = Object.entries(ns.nodes || {}).map(([id, n]) => {
+          const fs = n.fs?.total || {}, p = prevNodes?.get(id);
+          const young = Object.entries(n.jvm?.gc?.collectors || {}).filter(([k]) => !/old/i.test(k)).reduce((x, [, v]) => x + (fin(v?.collection_count) || 0), 0);
+          const old = fin(n.jvm?.gc?.collectors?.old?.collection_count) || 0;
+          const wr = n.thread_pool?.write || {}, se = n.thread_pool?.search || {};
+          return {
+            id, name: n.name, host: n.host, roles: Array.isArray(n.roles) ? n.roles.map(String) : [],
+            heap: fin(n.jvm?.mem?.heap_used_percent), heapUsed: fin(n.jvm?.mem?.heap_used_in_bytes), heapMax: fin(n.jvm?.mem?.heap_max_in_bytes),
+            cpuMs: fin(n.process?.cpu?.total_in_millis), cores: p && p.cpuMs != null && fin(n.process?.cpu?.total_in_millis) >= p.cpuMs ? (fin(n.process.cpu.total_in_millis) - p.cpuMs) / 1000 / (t - p.t) : null, procs: procs.get(id), load: fin(n.os?.cpu?.load_average?.['1m']), ram: fin(n.os?.mem?.used_percent),
+            diskTotal: fin(fs.total_in_bytes), diskAvail: fin(fs.available_in_bytes), disk: fin(fs.total_in_bytes) && fin(fs.available_in_bytes) != null ? (1 - fs.available_in_bytes / fs.total_in_bytes) * 100 : null,
+            docs: fin(n.indices?.docs?.count), young, old,
+            youngRate: p && young >= p.young ? (young - p.young) / (t - p.t) * 60 : null, oldNew: p ? old - p.old : 0,
+            wq: fin(wr.queue), wa: fin(wr.active), wrej: fin(wr.rejected), wrejNew: p ? (fin(wr.rejected) || 0) - (p.wrej || 0) : 0,
+            sq: fin(se.queue), sa: fin(se.active), srej: fin(se.rejected), srejNew: p ? (fin(se.rejected) || 0) - (p.srej || 0) : 0, t,
+          };
+        }).sort((x, y) => String(x.name).localeCompare(String(y.name), undefined, { numeric: true }));
+        for (const n of list) n.cpu = n.cores != null && n.procs ? n.cores / n.procs * 100 : null;
+        if (list.some(n => !procs.has(n.id)) && !(poll.procsAt > t - 60)) { poll.procsAt = t; readProcs(); }   // a node joined
+        prevNodes = new Map(list.map(n => [n.id, n]));
+        nodes = list;
+        seriesBefore = [...R.series.keys()].join('|');
+        R.t.push(t);
+        for (const n of list) if (!R.series.has(n.name)) R.series.set(n.name, { heap: R.t.slice(0, -1).map(() => null), cpu: R.t.slice(0, -1).map(() => null) });
+        for (const [name, sr] of R.series) { const n = list.find(x => x.name === name); sr.heap.push(n ? n.heap : null); sr.cpu.push(n ? n.cpu : null); }
+      } else { errs.nodes = why(nr.reason); prevNodes = null; }
+      const cut = (arrs, tArr) => { while (tArr.length && tArr[0] < t - 900) arrs.forEach(x => x.shift()); };
+      cut(Object.values(H), H.t);
+      cut([R.t, ...[...R.series.values()].flatMap(x => [x.heap, x.cpu])], R.t);
+      lastT = t;
+
+      if (!pOps) makeOps(); else pOps.setData([H.t, ...OPS.map(([k]) => H[k])]);
+      if (!pRes || seriesBefore !== [...R.series.keys()].join('|')) makeRes(); else pRes.setData(resData());
+      renderTop(); renderNodes();
+      delete errs.poll;
+    } catch (e) { errs.poll = why(e); }   // a fault in drawing; failed reads are named above
+    finally { inflight = false; showErr(); schedule(); }
+  }
+  function schedule() { clearTimeout(timer); if (!paused) timer = setTimeout(poll, secs($('every').value, 5, 1) * 1000); }
+
+  function windowPeak(k) {
+    const win = +$('win').value, from = H.t.findIndex(x => x >= lastT - win);
+    return from < 0 ? null : Math.max(...H[k].slice(from));
+  }
+  function renderTop() {
+    const h = health || {}, st = /^(green|yellow|red)$/.test(h.status) ? h.status : 'unknown';
+    $('h-health').className = 'hero ' + st;
+    $('health').innerHTML = `<span class="c-${st}">${esc(st.toUpperCase())}</span>`;
+    $('health-nodes').textContent = fin(h.number_of_nodes) != null ? `${int(h.number_of_nodes)} node${+h.number_of_nodes === 1 ? '' : 's'}` : '';
+    const total = (fin(h.active_shards) || 0) + (fin(h.unassigned_shards) || 0) + (fin(h.initializing_shards) || 0) + (fin(h.relocating_shards) || 0);
+    const bits = [`${int(h.active_shards)}/${int(total)} shards`];
+    if (fin(h.unassigned_shards)) bits.push(`<span class="c-${st === 'red' ? 'red' : 'yellow'}">${int(h.unassigned_shards)} unassigned</span>`);
+    if (fin(h.initializing_shards)) bits.push(`${int(h.initializing_shards)} initializing`);
+    if (fin(h.relocating_shards)) bits.push(`${int(h.relocating_shards)} relocating`);
+    bits.push(fin(h.number_of_pending_tasks) ? `<span class="c-yellow">${int(h.number_of_pending_tasks)} pending tasks</span>` : '0 pending');
+    $('health-d').innerHTML = bits.join(' · ');
+    $('ix').textContent = rates ? num(rates.ix) : '–';
+    $('sr').textContent = rates ? num(rates.sr) : '–';
+    $('ix-d').textContent = rates ? `${ms(rates.ixLat)} / doc` : 'measuring…';
+    $('sr-d').textContent = rates ? `${ms(rates.srLat)} / query · fetch ${num(rates.ft)} · get ${num(rates.get)}` : 'measuring…';
+    const pi = windowPeak('ix'), ps = windowPeak('sr');
+    $('ix-peak').textContent = pi != null ? 'peak ' + num(pi) : '';
+    $('sr-peak').textContent = ps != null ? 'peak ' + num(ps) : '';
+    const n0 = nodes[0];
+    $('sub').textContent = [conn, h.cluster_name, info ? 'OpenSearch ' + info : null, n0 && nodes.length === 1 ? n0.name : null].filter(Boolean).join(' · ');
+    report();
+  }
+
+  const cls = (v, w, c) => v == null ? '' : v >= c ? 'crit' : v >= w ? 'warn' : '';
+  function meter(v, w, c, marks) {
+    const m = (marks || []).filter(x => x.v != null).map(x => `<em class="${x.c}" style="left:${Math.min(100, x.v)}%" title="${esc(x.t)}"></em>`).join('');
+    return `<span class="meter"><span class="${cls(v, w, c)}" style="width:${Math.min(100, Math.max(0, v || 0))}%"></span>${m}</span>`;
+  }
+  function renderNodes() {
+    if (!nodes.length) { $('nodes').innerHTML = '<div class="empty">No nodes.</div>'; return; }
+    const ROLE = { cluster_manager: 'CM', master: 'CM', data: 'D', ingest: 'I', remote_cluster_client: 'R', ml: 'ML', search: 'S', warm: 'W' };
+    let html = `<table><thead><tr><th>Node</th><th>Roles</th><th>Heap</th><th class="n" title="Cores used by the OpenSearch process, of the processors it may use">CPU cores</th><th class="n" title="1-minute load average of the host the pod runs on">Host load</th><th class="n" title="Memory used on the host or container, as the JVM reports it">RAM</th><th>Disk</th><th class="n">Docs</th><th class="n" title="Young GCs per minute; old GCs since the widget opened">GC</th><th class="n" title="Write thread pool: active / queued · rejected since the node started">Write</th><th class="n" title="Search thread pool: active / queued · rejected since the node started">Search</th></tr></thead><tbody>`;
+    for (const n of nodes) {
+      const lo = wmPct(wm.low, n.diskTotal), hi = wmPct(wm.high, n.diskTotal), fl = wmPct(wm.flood, n.diskTotal);
+      const dcls = n.disk == null ? '' : fl != null && n.disk >= fl ? 'crit-t' : hi != null && n.disk >= hi ? 'crit-t' : lo != null && n.disk >= lo ? 'warn-t' : lo != null && n.disk >= lo - 3 ? 'warn-t' : '';
+      const dTitle = `${bytes(n.diskTotal - n.diskAvail)} used of ${bytes(n.diskTotal)} · ${bytes(n.diskAvail)} available · watermarks low ${wm.low}, high ${wm.high}, flood ${wm.flood}`;
+      html += `<tr title="${esc(n.name)} · ${esc(n.host)}">
+        <td class="nn">${esc(n.name)}</td>
+        <td>${n.roles.map(r => `<span class="role" title="${esc(r)}">${ROLE[r] || esc(r.slice(0, 2).toUpperCase())}</span>`).join('')}</td>
+        <td title="${bytes(n.heapUsed)} of ${bytes(n.heapMax)}">${meter(n.heap, CONFIG.heapWarn, CONFIG.heapCrit)}<span class="${cls(n.heap, CONFIG.heapWarn, CONFIG.heapCrit)}-t">${pct(n.heap)}</span></td>
+        <td class="n" title="${n.cores == null ? 'measuring' : `${n.cores.toFixed(2)} cores of ${n.procs ?? '?'} processors (${pct(n.cpu)})`}"><span class="${cls(n.cpu, CONFIG.cpuWarn, CONFIG.cpuCrit)}-t">${n.cores == null ? '–' : n.cores.toFixed(2)}</span> <span class="muted">/ ${n.procs ?? '?'}</span></td>
+        <td class="n">${n.load == null ? '–' : n.load.toFixed(2)}</td>
+        <td class="n">${pct(n.ram)}</td>
+        <td title="${esc(dTitle)}">${meter(n.disk, lo ?? 85, hi ?? 90, [{ v: lo, c: '', t: 'low watermark ' + wm.low }, { v: hi, c: 'hi', t: 'high watermark ' + wm.high }, { v: fl, c: 'fl', t: 'flood stage ' + wm.flood }])}<span class="${dcls}">${pct(n.disk)}</span></td>
+        <td class="n">${int(n.docs)}</td>
+        <td class="n">${n.youngRate == null ? '–' : num(n.youngRate) + '/min'}${n.oldNew > 0 ? ` <span class="crit-t">old +${int(n.oldNew)}</span>` : ''}</td>
+        <td class="n">${int(n.wa ?? 0)}/${int(n.wq ?? 0)} · <span class="${n.wrejNew > 0 ? 'crit-t' : n.wrej ? 'warn-t' : 'muted'}">${int(n.wrej)}</span></td>
+        <td class="n">${int(n.sa ?? 0)}/${int(n.sq ?? 0)} · <span class="${n.srejNew > 0 ? 'crit-t' : n.srej ? 'warn-t' : 'muted'}">${int(n.srej)}</span></td></tr>`;
+    }
+    $('nodes').innerHTML = html + '</tbody></table>';
+  }
+
+  // ---- indices ----------------------------------------------------------------------------------
+  let indices = [], idxAt = 0, idxBusy = false, idxPrev = null, flash = new Set(), selected = null;
+  const hist = new Map();   // index -> [[t, docs], ...]
+  const isSystem = n => n.startsWith('.') && !n.startsWith('.ds-');
+  async function refreshIndices() {
+    if (idxBusy || paused) return;
+    idxBusy = true;
+    try {
+      const [catR, stR] = await Promise.allSettled([
+        os(`/_cat/indices/${PATTERN}`, { format: 'json', expand_wildcards: 'all', bytes: 'b', h: 'index,health,status,pri,rep,docs.count,docs.deleted,store.size,pri.store.size,creation.date' }, NARROW),
+        os(`/${PATTERN}/_stats/indexing,search`, { expand_wildcards: 'all', filter_path: 'indices.*.primaries.indexing.index_total,indices.*.total.search.query_total,indices.*.total.search.query_time_in_millis' }, NARROW),
+      ]);
+      if (catR.status === 'rejected') throw catR.reason;
+      // Without per-index stats the table still shows; only its rate columns stay empty.
+      if (stR.status === 'fulfilled') delete errs.idxStats; else errs.idxStats = 'index rates: ' + why(stR.reason);
+      const cat = catR.value, st = stR.status === 'fulfilled' ? stR.value : {};
+      const t = Date.now() / 1000, sx = st.indices || {}, cur = new Map();
+      indices = (Array.isArray(cat) ? cat : []).map(r => {
+        const name = r.index, s = sx[name] || {};
+        const c = { name, health: r.health || 'none', status: r.status, pri: +r.pri, rep: +r.rep, docs: r['docs.count'] == null ? null : +r['docs.count'], deleted: r['docs.deleted'] == null ? null : +r['docs.deleted'], size: r['store.size'] == null ? null : +r['store.size'], priSize: r['pri.store.size'] == null ? null : +r['pri.store.size'], created: +r['creation.date'] || null };
+        const ix = s.primaries?.indexing?.index_total, sq = s.total?.search?.query_total, sqMs = s.total?.search?.query_time_in_millis;
+        cur.set(name, { ix, sq, sqMs });
+        const p = idxPrev?.v.get(name);
+        if (p && ix != null && ix >= p.ix && sq >= p.sq) { const dt = t - idxPrev.t; c.ixRate = (ix - p.ix) / dt; c.srRate = (sq - p.sq) / dt; c.srLat = sq > p.sq ? (sqMs - p.sqMs) / (sq - p.sq) : null; }
+        if (c.docs != null) {
+          const h = hist.get(name) || [];
+          if (h.length && h[h.length - 1][1] !== c.docs) flash.add(name);
+          h.push([t, c.docs]); while (h.length > CONFIG.sparkPoints) h.shift();
+          hist.set(name, h);
+        }
+        return c;
+      });
+      for (const k of [...hist.keys()]) if (!cur.has(k)) hist.delete(k);
+      idxPrev = stR.status === 'fulfilled' ? { t, v: cur } : null; idxAt = t;
+      delete errs.idx;
+      renderIndices();
+    } catch (e) { errs.idx = 'indices: ' + why(e); }
+    finally { idxBusy = false; showErr(); }
+  }
+  setInterval(refreshIndices, secs(CONFIG.indexEvery, 10, 2) * 1000);
+
+  let sortKey = 'docs', sortAsc = false;
+  const COLS = [['name', 'Index', ''], ['health', 'Health', ''], ['shards', 'Shards', 'n'], ['docs', 'Documents', 'n'], ['trend', 'Trend', ''], ['rate', 'Docs / min', 'n'],
+    ['ixRate', 'Index / s', 'n'], ['srRate', 'Search / s', 'n'], ['srLat', 'Query', 'n'], ['size', 'Size', 'n'], ['deleted', 'Deleted', 'n']];
+  function spark(h) {
+    if (!h || h.length < 2) return '<span class="muted">—</span>';
+    const w = 64, ht = 16, ys = h.map(p => p[1]), mn = Math.min(...ys), mx = Math.max(...ys), span = mx - mn || 1;
+    const pts = h.map((p, i) => `${(i / (h.length - 1) * w).toFixed(1)},${(ht - 2 - (p[1] - mn) / span * (ht - 4)).toFixed(1)}`).join(' ');
+    return `<svg class="spark" width="${w}" height="${ht}"><polyline points="${pts}" fill="none" stroke="${mx === mn ? 'var(--krust-muted)' : ys[ys.length - 1] >= ys[0] ? 'var(--green)' : 'var(--red)'}" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
+  }
+  const HRANK = { red: 0, yellow: 1, green: 2, none: 3 };
+  function rowData(c) {
+    const h = hist.get(c.name);
+    let rate = null, delta = null;
+    if (h && h.length >= 2) { const a = h[0], b = h[h.length - 1]; rate = b[0] > a[0] ? (b[1] - a[1]) / (b[0] - a[0]) * 60 : null; delta = b[1] - h[h.length - 2][1]; }
+    return { ...c, rate, delta, trend: rate, shards: c.pri * (1 + c.rep), healthRank: HRANK[c.health] ?? 3 };
+  }
+  const visible = () => indices.filter(c => $('sys').checked || !isSystem(c.name));
+  function renderIndices() {
+    const f = $('filter').value.trim().toLowerCase();
+    const shown = visible();
+    const rows = shown.map(rowData).filter(c => !f || c.name.toLowerCase().includes(f));
+    const key = sortKey === 'health' ? 'healthRank' : sortKey;
+    rows.sort((a, b) => {
+      const x = a[key], y = b[key];
+      const c = typeof x === 'string' || typeof y === 'string' ? String(x ?? '').localeCompare(String(y ?? ''), undefined, { numeric: true }) : (x ?? -Infinity) - (y ?? -Infinity);
+      return sortAsc ? c : -c;
+    });
+    const docs = shown.reduce((a, c) => a + (c.docs || 0), 0), size = shown.reduce((a, c) => a + (c.size || 0), 0);
+    const allRate = shown.reduce((a, c) => a + (rowData(c).rate || 0), 0);
+    const sysN = indices.length - indices.filter(c => !isSystem(c.name)).length;
+    $('docs').textContent = idxAt ? int(docs) : '–';
+    $('docs-d').innerHTML = idxAt ? `${shown.length} indices · ${bytes(size)} · <span class="${allRate > 0 ? 'up' : allRate < 0 ? 'down' : ''}">${allRate > 0 ? '+' : ''}${num(allRate)}/min</span>` : '';
+    const bad = indices.filter(c => c.health === 'red' || c.health === 'yellow');
+    $('i-sub').innerHTML = idxAt ? `every ${secs(CONFIG.indexEvery, 10, 2)}s · updated ${new Date(idxAt * 1000).toLocaleTimeString()}${!$('sys').checked && sysN ? ` · ${sysN} system hidden` : ''}${bad.length ? ` · <span class="c-yellow">${bad.length} not green</span>` : ''}` : '';
+    if (!rows.length) { $('indices').innerHTML = `<div class="empty">${idxAt ? (f ? 'No index matches the filter.' : 'No indices.') : 'Loading indices…'}</div>`; return; }
+    const maxDocs = Math.max(1, ...rows.map(c => c.docs || 0));
+    let html = `<table><thead><tr>${COLS.map(([k, l, c]) => `<th data-k="${k}" class="${c}${sortKey === k ? ' sorted' + (sortAsc ? ' asc' : '') : ''}">${l}</th>`).join('')}</tr></thead><tbody>`;
+    for (const c of rows) {
+      const closed = c.status === 'close';
+      const d = c.delta ? `<span class="delta ${c.delta > 0 ? 'up' : 'down'}">${c.delta > 0 ? '+' : ''}${int(c.delta)}</span>` : '';
+      html += `<tr data-i="${esc(c.name)}" class="${flash.has(c.name) ? 'flash' : ''}${selected === c.name ? ' sel' : ''}" title="${esc(c.name)}${c.created ? ' · created ' + new Date(c.created).toLocaleString() : ''}">
+        <td>${esc(c.name)}${closed ? ' <span class="muted">(closed)</span>' : ''}</td>
+        <td><span class="hb ${esc(c.health)}"></span>${esc(c.health)}</td>
+        <td class="n" title="${c.pri} primary × ${1 + c.rep} copies">${c.pri}<span class="muted">×${1 + c.rep}</span></td>
+        <td class="n docs">${c.docs == null ? '–' : `<span class="bar" style="width:${Math.round(40 * (c.docs || 0) / maxDocs)}px"></span>${int(c.docs)}${d}`}</td>
+        <td>${spark(hist.get(c.name))}</td>
+        <td class="n ${c.rate > 0 ? 'up' : c.rate < 0 ? 'down' : 'muted'}">${c.rate == null ? '–' : (c.rate > 0 ? '+' : '') + num(c.rate)}</td>
+        <td class="n">${c.ixRate == null ? '<span class="muted">–</span>' : num(c.ixRate)}</td>
+        <td class="n">${c.srRate == null ? '<span class="muted">–</span>' : num(c.srRate)}</td>
+        <td class="n">${c.srLat == null ? '<span class="muted">–</span>' : ms(c.srLat)}</td>
+        <td class="n" title="primaries ${bytes(c.priSize)}">${bytes(c.size)}</td>
+        <td class="n ${c.deleted ? '' : 'muted'}">${int(c.deleted)}</td></tr>`;
+    }
+    const sc = $('indices').scrollTop;
+    $('indices').innerHTML = html + '</tbody></table>';
+    $('indices').scrollTop = sc;
+    flash = new Set();
+  }
+  $('indices').addEventListener('click', e => {
+    const th = e.target.closest('th[data-k]');
+    if (th) { const k = th.dataset.k; if (sortKey === k) sortAsc = !sortAsc; else { sortKey = k; sortAsc = k === 'name' || k === 'health'; } renderIndices(); return; }
+    const tr = e.target.closest('tr[data-i]'); if (tr) { selected = selected === tr.dataset.i ? null : tr.dataset.i; renderIndices(); }
+  });
+  // Right-click: copy helpers.
+  const menu = $('menu');
+  const copy = s => navigator.clipboard?.writeText(s).catch(() => {});
+  $('indices').addEventListener('contextmenu', e => {
+    const tr = e.target.closest('tr[data-i]'); if (!tr) return;
+    e.preventDefault();
+    const c = indices.find(x => x.name === tr.dataset.i); if (!c) return;
+    selected = c.name; renderIndices();
+    const items = [['Copy index name', () => copy(c.name)], ['Show only this index', () => { $('filter').value = c.name; renderIndices(); }],
+      ['Copy _cat row as JSON', () => copy(JSON.stringify(c, null, 2))], ['Copy GET _search request', () => copy(`GET ${c.name}/_search\n{\n  "size": 10,\n  "query": { "match_all": {} }\n}`)]];
+    menu.innerHTML = items.map(([l], i) => `<div data-m="${i}">${l}</div>`).join('');
+    menu.onclick = ev => { const m = ev.target.closest('[data-m]'); if (m) { items[+m.dataset.m][1](); menu.style.display = 'none'; } };
+    menu.style.display = 'block';
+    menu.style.left = Math.min(e.clientX, innerWidth - menu.offsetWidth - 4) + 'px';
+    menu.style.top = Math.min(e.clientY, innerHeight - menu.offsetHeight - 4) + 'px';
+  });
+  addEventListener('mousedown', e => { if (!menu.contains(e.target)) menu.style.display = 'none'; });
+  $('filter').oninput = renderIndices;
+  $('sys').onchange = renderIndices;
+
+  function report() {
+    const h = health || {}, shown = visible(), docs = shown.reduce((a, c) => a + (c.docs || 0), 0);
+    const worstHeap = nodes.length ? Math.max(...nodes.map(n => n.heap || 0)) : null, worstDisk = nodes.length ? Math.max(...nodes.map(n => n.disk || 0)) : null;
+    const notGreen = indices.filter(c => c.health === 'red' || c.health === 'yellow').map(c => `${quoted(c.name)} ${c.health}`);
+    const st = /^(green|yellow|red)$/.test(h.status) ? h.status : '?', n = v => Number.isFinite(+v) && v !== null ? int(+v) : '?';
+    krust.report({ text: `OpenSearch cluster ${quoted(h.cluster_name || '?')} (connection ${quoted(conn)}): ${st}, ${n(h.number_of_nodes)} node(s), ${n(h.active_shards)} shards active, ${n(h.unassigned_shards ?? 0)} unassigned; ` +
+      `${rates ? num(rates.ix) + ' index/s, ' + num(rates.sr) + ' search/s' : 'rates measuring'}; highest heap ${pct(worstHeap)}, highest disk ${pct(worstDisk)} (low watermark ${/^[\d.]+(%|[kmgtp]?b)?$/i.test(wm.low) ? wm.low : quoted(wm.low)}); ` +
+      `${idxAt ? `${shown.length} indices matching ${quoted(CONFIG.indices)}, ${int(docs)} docs` : 'indices loading'}${notGreen.length ? '; not green: ' + notGreen.slice(0, 5).join(', ') : ''}` });
+  }
+
+  $('every').onchange = schedule;
+  $('win').onchange = () => { pOps && pOps.setData([H.t, ...OPS.map(([k]) => H[k])]); pRes && pRes.setData(resData()); renderTop(); };
+  $('pause').onclick = () => {
+    paused = !paused; $('pause').textContent = paused ? '▶' : '❚❚'; $('pause').classList.toggle('on', paused); showErr();
+    if (paused) clearTimeout(timer); else { prev = null; idxPrev = null; poll(); refreshIndices(); }
+  };
+  addEventListener('keydown', e => {
+    if (e.key === 'Escape') menu.style.display = 'none';
+    if (e.key.toLowerCase() === 'p' && !e.metaKey && !e.ctrlKey && !/INPUT|SELECT/.test(document.activeElement.tagName)) $('pause').click();
+    if (e.key === 'f' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); $('filter').focus(); }
+  });
+  krust.onThemeChange(() => { makeOps(); makeRes(); });
+
+  $('every').value = ['2', '5', '10'].includes(String(CONFIG.every)) ? String(CONFIG.every) : '5';
+  os('/').then(r => { info = r?.version?.number || null; renderTop(); }).catch(() => {});   // the version is extra
+  await Promise.all([readSettings(), readProcs()]);
+  setInterval(() => { readSettings(); readProcs(); }, secs(CONFIG.settingsEvery, 300, 30) * 1000);
+  poll();
+  refreshIndices();
+})();
+</script>
+</body></html>

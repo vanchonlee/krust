@@ -1,0 +1,616 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; color: var(--krust-fg); font: 12px var(--krust-font); }
+  body { display: flex; flex-direction: column; padding: 8px 10px; box-sizing: border-box; gap: 6px; }
+  * { box-sizing: border-box; }
+  header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h1 { font-size: 14px; margin: 0; }
+  .sub { color: var(--krust-muted); font: 11px var(--krust-mono); }
+  #conn { font: 600 11px var(--krust-mono); color: var(--krust-accent); }
+  select, input, textarea, button { font: 11px var(--krust-mono); color: var(--krust-fg); background: transparent; border: 1px solid var(--krust-grid); border-radius: 5px; padding: 3px 6px; }
+  select option { background: var(--krust-bg); }
+  button { cursor: pointer; } button:hover { border-color: var(--krust-accent); } button:disabled { opacity: .4; cursor: default; }
+  button.primary { border-color: var(--krust-accent); color: var(--krust-accent); }
+  #error { color: #ff8a84; font: 11px var(--krust-mono); white-space: pre-wrap; }
+  .main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(170px, 230px) 1fr; gap: 8px; }
+  .pane { border: 1px solid var(--krust-grid); border-radius: 8px; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  /* sidebar */
+  .side-top { padding: 6px; display: flex; flex-direction: column; gap: 4px; border-bottom: 1px solid var(--krust-grid); }
+  .side-top input[type=search] { width: 100%; }
+  .side-top label { color: var(--krust-muted); font-size: 11px; display: flex; gap: 4px; align-items: center; }
+  .tree { flex: 1; overflow: auto; padding: 4px 0; font: 11.5px var(--krust-mono); }
+  .db { padding: 3px 8px; cursor: pointer; color: var(--krust-muted); font-weight: 600; user-select: none; white-space: nowrap; }
+  .db:hover { color: var(--krust-fg); }
+  .coll { padding: 2px 8px 2px 20px; cursor: pointer; display: flex; gap: 6px; align-items: baseline; white-space: nowrap; }
+  .coll:hover { background: color-mix(in srgb, var(--krust-accent) 12%, transparent); }
+  .coll.on { background: color-mix(in srgb, var(--krust-accent) 22%, transparent); }
+  .coll .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+  .ct { color: var(--krust-muted); font-size: 10px; font-weight: 400; }
+  .note { color: var(--krust-muted); font: 10.5px var(--krust-mono); padding: 4px 8px; line-height: 1.4; }
+  /* content */
+  .titlebar { padding: 6px 10px; display: flex; gap: 10px; align-items: baseline; border-bottom: 1px solid var(--krust-grid); flex-wrap: wrap; }
+  .titlebar b { font: 600 13px var(--krust-mono); }
+  .tabs { display: flex; gap: 2px; padding: 4px 8px 0; border-bottom: 1px solid var(--krust-grid); flex-wrap: wrap; }
+  .tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 4px 10px; color: var(--krust-muted); }
+  .tabs button.on { color: var(--krust-fg); border-bottom-color: var(--krust-accent); }
+  .view { flex: 1; min-height: 0; display: none; flex-direction: column; }
+  .view.on { display: flex; }
+  .toolbar { display: flex; gap: 6px; align-items: center; padding: 6px 8px; flex-wrap: wrap; }
+  .toolbar + .toolbar { padding-top: 0; }
+  .toolbar .grow { flex: 1; min-width: 140px; }
+  .toolbar .lbl { color: var(--krust-muted); font: 10.5px var(--krust-mono); width: 54px; }
+  .seg { display: inline-flex; } .seg button { border-radius: 0; } .seg button:first-child { border-radius: 5px 0 0 5px; } .seg button:last-child { border-radius: 0 5px 5px 0; border-left: none; }
+  .seg button.on { color: var(--krust-accent); border-color: var(--krust-accent); }
+  .grid { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--krust-grid); }
+  table { border-collapse: collapse; font: 11px var(--krust-mono); min-width: 100%; }
+  th { position: sticky; top: 0; background: var(--krust-bg); text-align: left; color: var(--krust-muted); font-weight: 500; padding: 4px 8px; border-bottom: 1px solid var(--krust-grid); white-space: nowrap; z-index: 1; }
+  th.sort { cursor: pointer; } th.sort:hover { color: var(--krust-fg); }
+  td { padding: 3px 8px; border-bottom: 1px solid var(--krust-grid); white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
+  td.num { text-align: right; } td.rn { color: var(--krust-muted); text-align: right; }
+  tr.row { cursor: pointer; } tr.row:hover td { background: color-mix(in srgb, var(--krust-accent) 8%, transparent); }
+  tr.row.sel td { background: color-mix(in srgb, var(--krust-accent) 18%, transparent); }
+  .null { color: var(--krust-muted); font-style: italic; }
+  .detail { max-height: 40%; overflow: auto; border-top: 1px solid var(--krust-grid); display: none; }
+  .detail.on { display: block; }
+  pre.doc { margin: 0; padding: 6px 10px; font: 11px/1.45 var(--krust-mono); white-space: pre-wrap; word-break: break-word; border-bottom: 1px solid var(--krust-grid); }
+  .k { color: var(--krust-series-5); } .s { color: var(--krust-series-3); } .n { color: var(--krust-series-2); } .x { color: var(--krust-series-4); }
+  .status { color: var(--krust-muted); font: 11px var(--krust-mono); padding: 4px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .empty { color: var(--krust-muted); padding: 14px; line-height: 1.5; }
+  .warn { color: #ffb340; } .good { color: #6fd08c; }
+  textarea { width: 100%; min-height: 90px; resize: vertical; line-height: 1.4; }
+  .box { padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+  .section { padding: 6px 10px 2px; color: var(--krust-muted); font-weight: 600; font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; }
+  .bar { display: flex; height: 8px; width: 120px; border-radius: 2px; overflow: hidden; background: var(--krust-grid); margin-top: 3px; }
+  .types { display: flex; gap: 8px; flex-wrap: wrap; }
+  .types i { font-style: normal; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 3px; }
+  .plan { padding: 8px 10px; font: 11px/1.6 var(--krust-mono); }
+  .plan .st { font-weight: 600; } .plan .dt { color: var(--krust-muted); }
+  .plan .lvl { border-left: 1px solid var(--krust-grid); margin-left: 6px; padding-left: 12px; }
+  .stats { display: flex; gap: 18px; flex-wrap: wrap; padding: 8px 10px; border-bottom: 1px solid var(--krust-grid); }
+  .stats div { display: flex; flex-direction: column; } .stats .v { font: 600 14px var(--krust-mono); } .stats .l { color: var(--krust-muted); font-size: 10.5px; }
+  /* A small tile: the parts keep the room they need and the tile scrolls. Narrow: collections above, the collection below. */
+  @media (max-height: 420px) { body { overflow: auto; } .main { flex: none; height: 380px; } }
+  @media (max-width: 560px) { body { overflow: auto; } .main { flex: none; height: auto; grid-template-columns: 1fr; grid-template-rows: 130px 380px; } }
+</style></head>
+<body>
+  <header>
+    <h1>MongoDB explorer</h1>
+    <span id="conn"></span>
+    <button id="reload" title="Reload databases and collections">↻</button>
+    <span class="sub" id="sub"></span>
+  </header>
+  <div id="error"></div>
+  <div class="main">
+    <div class="pane">
+      <div class="side-top">
+        <input type="search" id="filter" placeholder="filter collections…">
+        <label><input type="checkbox" id="sys"> admin, config, local, system.*</label>
+      </div>
+      <div class="tree" id="tree"></div>
+    </div>
+    <div class="pane">
+      <div class="titlebar"><b id="t-name">—</b><span class="sub" id="t-meta"></span></div>
+      <div class="tabs" id="tabs">
+        <button data-v="docs" class="on">Documents</button>
+        <button data-v="schema">Schema</button>
+        <button data-v="idx">Indexes</button>
+        <button data-v="plan">Explain</button>
+        <button data-v="agg">Aggregate</button>
+      </div>
+      <div class="view on" id="v-docs">
+        <div class="toolbar">
+          <span class="lbl">filter</span>
+          <input class="grow" id="q-filter" placeholder="{ status: 'paid', amount: { $gt: 100 } }" spellcheck="false">
+          <button id="find" class="primary">Find</button>
+          <button id="reset" title="Clear filter, projection and sort">clear</button>
+        </div>
+        <div class="toolbar">
+          <span class="lbl">project</span>
+          <input class="grow" id="q-proj" placeholder="{ items: 0 }" spellcheck="false">
+          <span class="lbl" style="width:auto">sort</span>
+          <input class="grow" id="q-sort" placeholder="{ createdAt: -1 }" spellcheck="false">
+        </div>
+        <div class="toolbar">
+          <select id="psize" title="Documents per page"><option>20</option><option>50</option><option>100</option></select>
+          <button id="prev">◀</button><button id="next">▶</button>
+          <button id="count" title="Count the documents that match the filter">count</button>
+          <span class="grow"></span>
+          <span class="seg"><button id="as-table" class="on">table</button><button id="as-json">JSON</button></span>
+        </div>
+        <div class="grid" id="g-docs"><div class="empty">Pick a collection on the left.</div></div>
+        <div class="detail" id="detail"></div>
+        <div class="status" id="s-docs"></div>
+      </div>
+      <div class="view" id="v-schema">
+        <div class="toolbar"><span class="sub" id="schema-meta"></span><span class="grow"></span><button id="resample">Sample again</button></div>
+        <div class="grid" id="g-schema"></div>
+      </div>
+      <div class="view" id="v-idx"><div class="grid" id="g-idx"></div></div>
+      <div class="view" id="v-plan">
+        <div class="toolbar">
+          <span class="sub">The plan for the filter, projection and sort of Documents.</span><span class="grow"></span>
+          <button id="plan" class="primary" title="Asks the planner only: the query does not run">Plan</button>
+          <button id="plan-run" title="Runs the query to count keys and documents examined">Run with statistics</button>
+        </div>
+        <div class="grid" id="g-plan"></div>
+      </div>
+      <div class="view" id="v-agg">
+        <div class="box">
+          <textarea id="pipeline" spellcheck="false" placeholder="[ { $match: { status: 'paid' } }, { $group: { _id: '$customer', n: { $sum: 1 } } }, { $sort: { n: -1 } } ]    ⌘/Ctrl+Enter runs"></textarea>
+          <div style="display:flex; gap:6px; align-items:center; flex-wrap: wrap;">
+            <button id="run" class="primary">Run ⌘↵</button>
+            <span class="sub">read-only: no $out or $merge · 1000 documents at most</span>
+          </div>
+        </div>
+        <div class="grid" id="g-agg"></div>
+        <div class="status" id="s-agg"></div>
+      </div>
+    </div>
+  </div>
+<script>
+// Needs: a Krust MongoDB connection (plugin "mongodb"). Sends only commands Krust runs without asking:
+// buildInfo, listDatabases, listCollections, listIndexes, find, count, explain, and aggregate without
+// $out or $merge. Nothing polls: each command answers a click.
+// Defaults are the test lab's (widget-dev/lab). Values Krust fills in from widget.json's params come last.
+const CONFIG = {
+  connection: 'krust-lab-mongo-widget-lab',   // the lab's mongodb://mongodb.widget-lab.svc.cluster.local:27017/shop
+  database: '',          // the database opened first; empty for the connection's own
+  pageSize: 20,          // documents per page: 20, 50 or 100
+  sampleSize: 100,       // documents the Schema tab reads with $sample
+  ...((window.krust && krust.config) || {}),
+};
+
+(async () => {
+  await krust.ready;
+  const $ = id => document.getElementById(id);
+  const J = JSON.stringify;
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // Names come from the data, and anyone who can write to the server picks them. krust.report's text
+  // goes back to Claude: quote names, short and in a plain character set, so they read as data.
+  const quoted = s => JSON.stringify(String(s).replace(/[^\w.:\/@#{}-]/g, '?').slice(0, 60));
+  const N = v => v == null ? null : typeof v === 'object' ? +(v.$numberLong ?? v.$numberDouble ?? v.$numberInt ?? v.$numberDecimal ?? NaN) : +v;
+  const int = v => v == null || isNaN(v) ? '–' : Math.round(v).toLocaleString('en-US');
+  const bytes = v => { if (v == null || isNaN(v)) return '–'; const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB']; let i = 0; while (Math.abs(v) >= 1024 && i < u.length - 1) { v /= 1024; i++; } return (i ? v.toFixed(v < 10 ? 1 : 0) : Math.round(v)) + ' ' + u[i]; };
+  // Krust refuses from a widget what would ask the user first: say what runs, not just "forbidden".
+  const errMsg = e => {
+    const m = (e && (e.message || e.code)) || String(e);
+    return e && e.code === 'forbidden'
+      ? `${m}\nA widget runs only what Krust runs without asking: find, count, distinct, explain, aggregate without $out or $merge, and the list and stats commands. Server-side JavaScript ($where, $function) is refused. Ask Claude Code in Krust for anything else.`
+      : m;
+  };
+  const showErr = m => { $('error').textContent = m || ''; };
+
+  const conn = CONFIG.connection;
+  const SYSDB = new Set(['admin', 'config', 'local']);
+
+  // command: an object, or JSON text when the key order must stay as typed (a sort on two keys).
+  async function mongo(command, database) {
+    const r = await krust.call('krust_plugin__mongodb__command', { command: typeof command === 'string' ? command : J(command), target: conn, ...(database ? { database } : {}) });
+    if (typeof r === 'string') throw new Error(r);
+    if (r && r.error) throw new Error(typeof r.error === 'string' ? r.error : J(r.error));
+    return r;
+  }
+
+  // ---- what you type: JSON, or the mongo shell's way of writing it ----------------------------------
+  // Unquoted keys, 'single quotes', ObjectId('…'), ISODate('…'), new Date(…), NumberLong(…),
+  // NumberDecimal(…), /regex/flags, comments and trailing commas become Extended JSON text, in the
+  // order they were written: a sort on two keys keeps its order.
+  function toJson(src) {
+    const s = String(src); let i = 0;
+    const fail = m => { throw new Error(`${m}, at character ${Math.min(i, s.length) + 1}`); };
+    const ws = () => { for (;;) { while (i < s.length && /\s/.test(s[i])) i++; if (s.startsWith('//', i)) { while (i < s.length && s[i] !== '\n') i++; } else if (s.startsWith('/*', i)) { const e = s.indexOf('*/', i + 2); if (e < 0) fail('comment not closed'); i = e + 2; } else return; } };
+    const str = () => {
+      const q = s[i++]; let out = '';
+      while (i < s.length && s[i] !== q) {
+        if (s[i] === '\\') { const c = s[i + 1]; if (c === 'u') { out += String.fromCharCode(parseInt(s.substr(i + 2, 4), 16)); i += 6; } else { out += { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f' }[c] ?? c; i += 2; } }
+        else out += s[i++];
+      }
+      if (s[i] !== q) fail('string not closed'); i++; return out;
+    };
+    const word = re => { const m = re.exec(s.slice(i)); if (!m) return null; i += m[0].length; return m[0]; };
+    const arg = () => {   // the one argument of ObjectId(…), ISODate(…) and the like: a string, a number or nothing
+      ws(); if (s[i] !== '(') fail('expected ('); i++; ws();
+      let a = null;
+      if (s[i] === '"' || s[i] === "'") a = str();
+      else if (s[i] !== ')') { a = word(/^-?\d+(\.\d+)?([eE][+-]?\d+)?/); if (a == null) fail('expected a string or a number'); }
+      ws(); if (s[i] !== ')') fail('expected )'); i++; return a;
+    };
+    function value() {
+      ws();
+      const c = s[i];
+      if (c === '{') {
+        i++; const parts = [];
+        for (;;) {
+          ws(); if (s[i] === '}') { i++; break; }
+          const k = s[i] === '"' || s[i] === "'" ? str() : word(/^[A-Za-z_$][\w$.]*/);
+          if (k == null) fail('expected a key');
+          ws(); if (s[i] !== ':') fail(`expected : after ${k}`); i++;
+          parts.push(J(k) + ': ' + value());
+          ws(); if (s[i] === ',') i++; else if (s[i] !== '}') fail('expected , or }');
+        }
+        return '{' + parts.join(', ') + '}';
+      }
+      if (c === '[') {
+        i++; const parts = [];
+        for (;;) {
+          ws(); if (s[i] === ']') { i++; break; }
+          parts.push(value());
+          ws(); if (s[i] === ',') i++; else if (s[i] !== ']') fail('expected , or ]');
+        }
+        return '[' + parts.join(', ') + ']';
+      }
+      if (c === '"' || c === "'") return J(str());
+      if (c === '/') {
+        i++; let p = '', cls = false;
+        while (i < s.length && (s[i] !== '/' || cls)) { if (s[i] === '\\') { p += s[i] + (s[i + 1] ?? ''); i += 2; continue; } if (s[i] === '[') cls = true; else if (s[i] === ']') cls = false; p += s[i++]; }
+        if (s[i] !== '/') fail('regular expression not closed'); i++;
+        const flags = word(/^[imsx]*/) || '';
+        return J({ $regex: p, $options: flags });
+      }
+      const n = word(/^-?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?/);
+      if (n != null) return J(Number(n));
+      let w = word(/^[A-Za-z_$][\w$]*/);
+      if (w == null) fail(i < s.length ? `unexpected ${J(s[i])}` : 'unexpected end');
+      if (w === 'true' || w === 'false' || w === 'null') return w;
+      if (w === 'new') { ws(); w = word(/^[A-Za-z_$][\w$]*/); }
+      if (w === 'ObjectId') { const a = arg(); if (!/^[0-9a-fA-F]{24}$/.test(a || '')) fail('ObjectId takes 24 hex digits'); return J({ $oid: a }); }
+      if (w === 'ISODate' || w === 'Date') { const a = arg(); const d = a == null ? new Date() : new Date(/^-?\d+(\.\d+)?$/.test(a) ? Number(a) : a); if (isNaN(d)) fail('not a date'); return J({ $date: d.toISOString() }); }
+      if (w === 'NumberLong') { const a = arg(); if (!/^-?\d+$/.test(a || '')) fail('NumberLong takes a whole number'); return J({ $numberLong: a }); }
+      if (w === 'NumberInt') { const a = arg(); if (!/^-?\d+$/.test(a || '')) fail('NumberInt takes a whole number'); return String(Number(a)); }
+      if (w === 'NumberDecimal' || w === 'Decimal128') { const a = arg(); if (a == null) fail(`${w} takes a number`); return J({ $numberDecimal: a }); }
+      fail(`unknown name ${w}`);
+    }
+    const out = value(); ws();
+    if (i < s.length) fail('unexpected text after the end');
+    return out;
+  }
+  const objectText = (src, what) => {
+    const t = String(src || '').trim(); if (!t) return '{}';
+    if (t[0] !== '{') throw new Error(`${what}: write a document, in { }`);
+    try { return toJson(t); } catch (e) { throw new Error(`${what}: ${e.message}`); }
+  };
+
+  // ---- showing values ----------------------------------------------------------------------------------
+  // Krust cuts one string over 64 KiB and sends {text, truncated, bytes} in its place.
+  const isCut = v => v && typeof v === 'object' && v.truncated === true && typeof v.text === 'string' && Object.keys(v).length === 3 && 'bytes' in v;
+  const dateText = d => { const t = typeof d === 'object' ? new Date(N(d)) : new Date(d); return isNaN(t) ? String(d) : t.toISOString().replace('.000Z', 'Z'); };
+  function typeOf(v) {
+    if (v === null || v === undefined) return 'null';
+    if (Array.isArray(v)) return 'array';
+    if (typeof v === 'object') {
+      if (isCut(v)) return 'string';
+      if ('$oid' in v) return 'objectId'; if ('$date' in v) return 'date'; if ('$numberLong' in v) return 'long';
+      if ('$numberDecimal' in v) return 'decimal'; if ('$numberDouble' in v) return 'double'; if ('$binary' in v || '$uuid' in v) return 'binary';
+      if ('$regularExpression' in v) return 'regex'; if ('$timestamp' in v) return 'timestamp';
+      if ('$minKey' in v || '$maxKey' in v) return 'key';
+      return 'object';
+    }
+    if (typeof v === 'number') return Number.isInteger(v) ? 'int' : 'double';
+    if (typeof v === 'boolean') return 'bool';
+    return 'string';
+  }
+  // One line, for a table cell.
+  function short(v) {
+    const t = typeOf(v);
+    if (t === 'null') return '<span class="null">null</span>';
+    if (isCut(v)) return esc(v.text.slice(0, 200)) + `<span class="null"> … ${bytes(v.bytes)}</span>`;
+    if (t === 'objectId') return `<span class="x">${esc(v.$oid)}</span>`;
+    if (t === 'date') return `<span class="x">${esc(dateText(v.$date))}</span>`;
+    if (typeof v === 'number') return `<span class="n">${v}</span>`;
+    if (t === 'long' || t === 'decimal' || t === 'double') return `<span class="n">${esc(v.$numberLong ?? v.$numberDecimal ?? v.$numberDouble)}</span>`;
+    if (t === 'array') return `<span class="null">[${v.length}]</span> ${esc(J(v).slice(0, 160))}`;
+    if (t === 'object' || t === 'binary' || t === 'regex' || t === 'timestamp' || t === 'key') return esc(J(v).slice(0, 200));
+    return esc(String(v).slice(0, 300));
+  }
+  // The whole document, as the mongo shell writes it.
+  function pretty(v, ind = '') {
+    const t = typeOf(v), in2 = ind + '  ';
+    if (t === 'null') return '<span class="null">null</span>';
+    if (isCut(v)) return `<span class="s">${esc(J(v.text))}</span><span class="null"> … cut, ${bytes(v.bytes)}</span>`;
+    if (t === 'objectId') return `<span class="x">ObjectId('${esc(v.$oid)}')</span>`;
+    if (t === 'date') return `<span class="x">ISODate('${esc(dateText(v.$date))}')</span>`;
+    if (t === 'long') return `<span class="x">NumberLong('${esc(v.$numberLong)}')</span>`;
+    if (t === 'decimal') return `<span class="x">NumberDecimal('${esc(v.$numberDecimal)}')</span>`;
+    if (t === 'double') return `<span class="n">${esc(v.$numberDouble ?? v)}</span>`;
+    if (t === 'int' || t === 'bool') return `<span class="n">${v}</span>`;
+    if (t === 'string') return `<span class="s">${esc(J(v.length > 2000 ? v.slice(0, 2000) + '…' : v))}</span>`;
+    if (t === 'array') return v.length ? '[\n' + v.map(x => in2 + pretty(x, in2)).join(',\n') + '\n' + ind + ']' : '[]';
+    if (t === 'object') { const ks = Object.keys(v); return ks.length ? '{\n' + ks.map(k => `${in2}<span class="k">${esc(/^[A-Za-z_$][\w$]*$/.test(k) ? k : J(k))}</span>: ${pretty(v[k], in2)}`).join(',\n') + '\n' + ind + '}' : '{}'; }
+    return `<span class="x">${esc(J(v))}</span>`;
+  }
+  const keyText = k => /^[A-Za-z_$][\w$.]*$/.test(k) ? k : J(k);
+
+  // ---- databases and collections ---------------------------------------------------------------------
+  $('conn').textContent = conn;
+  let home = '', dbs = [], dbNote = '';
+  const colls = {};          // database → [{ name, type }]
+  const open = new Set();    // databases shown open in the tree
+  let cur = null;            // { db, coll, type, stats }
+
+  async function init() {
+    showErr(''); $('tree').innerHTML = '<div class="empty">loading…</div>';
+    try {
+      const b = await mongo({ buildInfo: 1 });
+      home = String(CONFIG.database || b.database || '');
+      $('sub').textContent = `MongoDB ${b.reply?.version || '?'}${b.node ? ' · ' + b.node : ''}${b.via ? ' · via ' + b.via : ''}`;
+    } catch (e) { $('tree').innerHTML = ''; showErr(`${conn}: ${errMsg(e)}`); return; }
+    dbNote = '';
+    try {
+      dbs = ((await mongo({ listDatabases: 1, nameOnly: true, authorizedDatabases: true }, 'admin')).reply?.databases || []).map(d => d.name);
+    } catch (e) { dbs = []; dbNote = `This user may not list databases (${errMsg(e).split('\n')[0]}): showing the connection's database. Parameter database opens another.`; }
+    if (home && !dbs.includes(home)) dbs.unshift(home);
+    if (!home) home = dbs.find(d => !SYSDB.has(d)) || dbs[0] || '';
+    for (const d of Object.keys(colls)) delete colls[d];
+    open.clear(); if (home) open.add(home);
+    if (home) await loadColls(home);
+    drawTree();
+    const list = (colls[home] || []).filter(c => !c.name.startsWith('system.'));
+    const first = list.find(c => c.type === 'collection') || list[0];
+    if (cur && colls[cur.db]?.some(c => c.name === cur.coll)) select(cur.db, cur.coll);
+    else if (first) select(home, first.name);
+    else krust.report({ text: `MongoDB explorer on ${quoted(conn)}: ${dbs.length} databases, no collection open` });
+  }
+  async function loadColls(db) {
+    try {
+      const r = await mongo({ listCollections: 1, nameOnly: true, authorizedCollections: true }, db);
+      colls[db] = (r.documents || []).map(c => ({ name: c.name, type: c.type || 'collection' })).sort((a, b) => a.name.localeCompare(b.name));
+      if (r.truncated) colls[db].partial = true;
+    } catch (e) { colls[db] = []; colls[db].error = errMsg(e).split('\n')[0]; }
+  }
+  function drawTree() {
+    const f = $('filter').value.trim().toLowerCase(), sys = $('sys').checked;
+    const html = [];
+    for (const db of dbs) {
+      if (!sys && SYSDB.has(db) && db !== home) continue;
+      const list = colls[db], isOpen = open.has(db) && list;
+      const shown = (list || []).filter(c => (sys || !c.name.startsWith('system.')) && (!f || (db + '.' + c.name).toLowerCase().includes(f)));
+      if (f && list && !shown.length && !db.toLowerCase().includes(f)) continue;
+      html.push(`<div class="db" data-db="${esc(db)}">${isOpen ? '▾' : '▸'} ${esc(db)} <span class="ct">${list ? shown.length : ''}</span></div>`);
+      if (!isOpen) continue;
+      if (list.error) html.push(`<div class="note">${esc(list.error)}</div>`);
+      for (const c of shown) html.push(`<div class="coll ${cur && cur.db === db && cur.coll === c.name ? 'on' : ''}" data-db="${esc(db)}" data-c="${esc(c.name)}"><span class="nm">${esc(c.name)}</span><span class="ct">${c.type === 'collection' ? '' : esc(c.type)}</span></div>`);
+      if (list.partial) html.push('<div class="note">Cut at 1000 collections.</div>');
+    }
+    $('tree').innerHTML = (html.join('') || '<div class="empty">No databases.</div>') + (dbNote ? `<div class="note">${esc(dbNote)}</div>` : '');
+    $('tree').querySelectorAll('.db').forEach(el => el.onclick = async () => {
+      const db = el.dataset.db;
+      if (open.has(db)) { open.delete(db); drawTree(); return; }
+      open.add(db); if (!colls[db]) { el.querySelector('.ct').textContent = '…'; await loadColls(db); }
+      drawTree();
+    });
+    $('tree').querySelectorAll('.coll').forEach(el => el.onclick = () => select(el.dataset.db, el.dataset.c));
+  }
+  $('filter').oninput = drawTree;
+  $('sys').onchange = drawTree;
+  $('reload').onclick = init;
+
+  // ---- the open collection ---------------------------------------------------------------------------
+  let view = 'docs';
+  $('tabs').querySelectorAll('button').forEach(b => b.onclick = () => { view = b.dataset.v; showView(); });
+  function showView() {
+    $('tabs').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === view));
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + view));
+    if (!cur) return;
+    if (view === 'schema' && !cur.loaded.schema) loadSchema();
+    if (view === 'idx' && !cur.loaded.idx) loadIndexes();
+  }
+  function select(db, coll) {
+    const type = (colls[db] || []).find(c => c.name === coll)?.type || 'collection';
+    cur = { db, coll, type, stats: null, loaded: {} };
+    page.skip = 0;
+    $('t-name').textContent = `${db}.${coll}`;
+    $('t-meta').textContent = type === 'collection' ? '' : type;
+    ['g-schema', 'g-idx', 'g-plan'].forEach(id => $(id).innerHTML = '');
+    $('schema-meta').textContent = ''; $('count').textContent = 'count';
+    drawTree(); loadDocs(); showView(); loadStats();
+  }
+  async function loadStats() {
+    const me = cur;
+    if (me.type !== 'collection') { report(); return; }
+    try {
+      const r = await mongo({ aggregate: me.coll, pipeline: [{ $collStats: { storageStats: {} } }, { $project: { 'storageStats.count': 1, 'storageStats.size': 1, 'storageStats.avgObjSize': 1, 'storageStats.storageSize': 1, 'storageStats.nindexes': 1, 'storageStats.totalIndexSize': 1, 'storageStats.indexSizes': 1, 'storageStats.capped': 1 } }], cursor: {} }, me.db);
+      if (cur !== me) return;
+      const st = r.documents?.[0]?.storageStats || {};
+      me.stats = st;
+      $('t-meta').textContent = `${int(N(st.count))} documents · ${bytes(N(st.size))} data · ${bytes(N(st.storageSize))} on disk · ${int(N(st.nindexes))} indexes, ${bytes(N(st.totalIndexSize))}${st.capped ? ' · capped' : ''}`;
+    } catch (e) { if (cur === me) $('t-meta').textContent = ''; }   // stats are extra: the documents still show
+    if (cur === me) report();
+  }
+  function report() {
+    krust.report({ text: `MongoDB explorer on ${quoted(conn)}: viewing ${quoted(cur.db + '.' + cur.coll)}${cur.stats ? `, ${int(N(cur.stats.count))} documents` : ''}${cur.type !== 'collection' ? ` (${cur.type})` : ''}` });
+  }
+
+  // ---- Documents ---------------------------------------------------------------------------------------
+  const page = { skip: 0, docs: [] };
+  let asJson = false, docsSeq = 0;
+  const query = () => ({ filter: objectText($('q-filter').value, 'filter'), proj: objectText($('q-proj').value, 'project'), sort: objectText($('q-sort').value, 'sort') });
+  const findText = (q, skip, limit) => `{"find": ${J(cur.coll)}, "filter": ${q.filter}${q.proj !== '{}' ? `, "projection": ${q.proj}` : ''}${q.sort !== '{}' ? `, "sort": ${q.sort}` : ''}, "skip": ${skip}, "limit": ${limit}}`;
+  const pageSize = () => +$('psize').value || 20;
+  async function loadDocs() {
+    if (!cur) return;
+    const me = cur, seq = ++docsSeq, ps = pageSize();
+    let q; try { q = query(); } catch (e) { showErr(e.message); return; }
+    showErr(''); $('s-docs').textContent = 'loading…';
+    const t0 = performance.now();
+    try {
+      const r = await mongo(findText(q, page.skip, ps + 1), me.db);
+      if (seq !== docsSeq || cur !== me) return;
+      let docs = r.documents || [];
+      // Krust sends at most 1000 documents and about 256 KiB: large documents can come back short.
+      const cut = !!r.truncated && docs.length <= ps;
+      const more = docs.length > ps || cut; if (docs.length > ps) docs = docs.slice(0, ps);
+      page.docs = docs;
+      drawDocs();
+      $('prev').disabled = page.skip === 0; $('next').disabled = !more;
+      $('s-docs').textContent = `${docs.length ? page.skip + 1 : 0}–${page.skip + docs.length}${cut ? ' (the answer was cut at 256 KiB: project fewer fields or choose a smaller page)' : more ? ' (more)' : ''} · ${Math.round(performance.now() - t0)} ms${r.node ? ' · ' + r.node : ''}${r.via ? ' · via ' + r.via : ''}`;
+    } catch (e) { if (seq !== docsSeq) return; $('s-docs').textContent = ''; $('g-docs').innerHTML = ''; showErr(errMsg(e)); }
+  }
+  function drawDocs() {
+    $('detail').className = 'detail'; $('detail').innerHTML = '';
+    const docs = page.docs;
+    if (!docs.length) { $('g-docs').innerHTML = '<div class="empty">No documents match.</div>'; return; }
+    if (asJson) { $('g-docs').innerHTML = docs.map(d => `<pre class="doc">${pretty(d)}</pre>`).join(''); return; }
+    const cols = []; const seen = new Set();
+    for (const d of docs) for (const k of Object.keys(d)) if (!seen.has(k)) { seen.add(k); cols.push(k); }
+    cols.sort((a, b) => (b === '_id') - (a === '_id'));
+    const shown = cols.slice(0, 40);
+    const sortNow = (() => { try { return JSON.parse(objectText($('q-sort').value, 'sort')); } catch { return {}; } })();
+    const head = '<th></th>' + shown.map(k => `<th class="sort" data-k="${esc(k)}">${esc(k)}${sortNow[k] === 1 ? ' ▲' : sortNow[k] === -1 ? ' ▼' : ''}</th>`).join('') + (cols.length > shown.length ? `<th>+${cols.length - shown.length} more</th>` : '');
+    const body = docs.map((d, i) => `<tr class="row" data-i="${i}"><td class="rn">${page.skip + i + 1}</td>${shown.map(k => `<td class="${/^(int|double|long|decimal)$/.test(typeOf(d[k])) ? 'num' : ''}">${k in d ? short(d[k]) : ''}</td>`).join('')}${cols.length > shown.length ? '<td></td>' : ''}</tr>`).join('');
+    $('g-docs').innerHTML = `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+    $('g-docs').querySelectorAll('th.sort').forEach(th => th.onclick = () => {
+      const k = th.dataset.k, dir = sortNow[k] === 1 ? -1 : 1;
+      $('q-sort').value = `{ ${keyText(k)}: ${dir} }`; page.skip = 0; loadDocs();
+    });
+    $('g-docs').querySelectorAll('tr.row').forEach(tr => tr.onclick = () => {
+      $('g-docs').querySelectorAll('tr.sel').forEach(x => x.classList.remove('sel')); tr.classList.add('sel');
+      $('detail').className = 'detail on'; $('detail').innerHTML = `<pre class="doc">${pretty(docs[+tr.dataset.i])}</pre>`;
+    });
+  }
+  const find = () => { page.skip = 0; if (cur) { cur.loaded.schema = false; $('count').textContent = 'count'; } loadDocs(); };
+  $('find').onclick = find;
+  ['q-filter', 'q-proj', 'q-sort'].forEach(id => $(id).onkeydown = e => { if (e.key === 'Enter') find(); });
+  $('reset').onclick = () => { $('q-filter').value = $('q-proj').value = $('q-sort').value = ''; find(); };
+  $('psize').onchange = () => { page.skip = 0; loadDocs(); };
+  $('prev').onclick = () => { page.skip = Math.max(0, page.skip - pageSize()); loadDocs(); };
+  $('next').onclick = () => { page.skip += page.docs.length || pageSize(); loadDocs(); };
+  $('as-table').onclick = () => { asJson = false; $('as-table').classList.add('on'); $('as-json').classList.remove('on'); drawDocs(); };
+  $('as-json').onclick = () => { asJson = true; $('as-json').classList.add('on'); $('as-table').classList.remove('on'); drawDocs(); };
+  $('count').onclick = async () => {
+    if (!cur) return;
+    const me = cur; let q; try { q = query(); } catch (e) { showErr(e.message); return; }
+    $('count').textContent = '…';
+    try {
+      const r = await mongo(`{"count": ${J(me.coll)}, "query": ${q.filter}}`, me.db);
+      if (cur === me) $('count').textContent = `${int(N(r.reply?.n))} match`;
+    } catch (e) { $('count').textContent = 'count'; showErr(errMsg(e)); }
+  };
+
+  // ---- Schema: fields of a sample ----------------------------------------------------------------------
+  const TYPE_COLOR = { string: 3, int: 2, double: 2, long: 2, decimal: 2, date: 4, objectId: 5, bool: 7, object: 1, array: 8, null: 0, binary: 6, regex: 6, timestamp: 4, key: 6 };
+  const colorOf = t => TYPE_COLOR[t] ? `var(--krust-series-${TYPE_COLOR[t]})` : 'var(--krust-muted)';
+  async function loadSchema() {
+    const me = cur; me.loaded.schema = true;
+    let q; try { q = query(); } catch (e) { showErr(e.message); me.loaded.schema = false; return; }
+    const size = Math.max(1, Math.min(1000, Math.floor(+CONFIG.sampleSize) || 100));
+    $('g-schema').innerHTML = '<div class="empty">sampling…</div>'; $('schema-meta').textContent = '';
+    try {
+      const r = await mongo(`{"aggregate": ${J(me.coll)}, "pipeline": [${q.filter !== '{}' ? `{"$match": ${q.filter}}, ` : ''}{"$sample": {"size": ${size}}}], "cursor": {}}`, me.db);
+      if (cur !== me) return;
+      const docs = r.documents || [];
+      const fields = new Map();
+      const walk = (v, path, depth, seenIn) => {
+        let f = fields.get(path); if (!f) fields.set(path, f = { n: 0, types: {}, values: new Map(), min: null, max: null });
+        if (!seenIn.has(path)) { seenIn.add(path); f.n++; }
+        const t = typeOf(v); f.types[t] = (f.types[t] || 0) + 1;
+        if (t === 'string' || t === 'bool' || t === 'objectId') {
+          const k = t === 'objectId' ? null : isCut(v) ? null : String(v);
+          if (k != null && k.length <= 80 && (f.values.size < 50 || f.values.has(k))) f.values.set(k, (f.values.get(k) || 0) + 1);
+        } else if (t === 'int' || t === 'double' || t === 'long' || t === 'decimal' || t === 'date') {
+          const x = t === 'date' ? new Date(typeof v.$date === 'object' ? N(v.$date) : v.$date).getTime() : N(v);
+          if (!isNaN(x)) { f.min = f.min == null ? x : Math.min(f.min, x); f.max = f.max == null ? x : Math.max(f.max, x); f.isDate = t === 'date'; }
+        }
+        if (depth >= 4) return;
+        if (t === 'object') for (const k of Object.keys(v)) walk(v[k], path + '.' + k, depth + 1, seenIn);
+        if (t === 'array') for (const x of v.slice(0, 50)) if (typeOf(x) === 'object') for (const k of Object.keys(x)) walk(x[k], path + '[].' + k, depth + 1, seenIn);
+      };
+      for (const d of docs) { const seenIn = new Set(); for (const k of Object.keys(d)) walk(d[k], k, 1, seenIn); }
+      $('schema-meta').textContent = `${docs.length} documents sampled${q.filter !== '{}' ? ' that match the filter' : ''}${r.truncated ? ' (the answer was cut at 256 KiB)' : ''} · ${fields.size} fields`;
+      if (!docs.length) { $('g-schema').innerHTML = '<div class="empty">No documents to sample.</div>'; return; }
+      const rows = [...fields.entries()].map(([path, f]) => {
+        const total = Object.values(f.types).reduce((a, b) => a + b, 0);
+        const types = Object.entries(f.types).sort((a, b) => b[1] - a[1]);
+        const bar = types.map(([t, n]) => `<span style="width:${(100 * n / total).toFixed(1)}%;background:${colorOf(t)}"></span>`).join('');
+        const legend = types.map(([t, n]) => `<span><i style="background:${colorOf(t)}"></i>${esc(t)} ${Math.round(100 * n / total)}%</span>`).join('');
+        let vals = '';
+        if (f.values.size) {
+          const top = [...f.values.entries()].sort((a, b) => b[1] - a[1]);
+          vals = top.slice(0, 4).map(([v, n]) => `${esc(J(v).slice(0, 40))} <span class="null">${n}</span>`).join(' · ') + (f.values.size >= 50 ? ' · <span class="null">many values</span>' : top.length > 4 ? ` · <span class="null">+${top.length - 4}</span>` : '');
+        } else if (f.min != null) vals = f.isDate ? `${esc(new Date(f.min).toISOString().slice(0, 16).replace('T', ' '))} → ${esc(new Date(f.max).toISOString().slice(0, 16).replace('T', ' '))}` : `${f.min} → ${f.max}`;
+        return `<tr><td>${esc(path)}</td><td><div class="types">${legend}</div><div class="bar">${bar}</div></td><td class="num">${Math.round(100 * f.n / docs.length)}%</td><td>${vals}</td></tr>`;
+      });
+      $('g-schema').innerHTML = `<table><thead><tr><th>field</th><th>types</th><th>in</th><th>values</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
+    } catch (e) { if (cur !== me) return; me.loaded.schema = false; $('g-schema').innerHTML = ''; showErr(errMsg(e)); }
+  }
+  $('resample').onclick = () => { if (cur) loadSchema(); };
+
+  // ---- Indexes: definitions, sizes and use -------------------------------------------------------------
+  async function loadIndexes() {
+    const me = cur; me.loaded.idx = true;
+    $('g-idx').innerHTML = '<div class="empty">loading…</div>';
+    if (me.type !== 'collection') { $('g-idx').innerHTML = `<div class="empty">A ${esc(me.type)} has no indexes of its own.</div>`; return; }
+    try {
+      const li = await mongo({ listIndexes: me.coll }, me.db);
+      let use = null, useErr = '';
+      try { use = Object.fromEntries(((await mongo({ aggregate: me.coll, pipeline: [{ $indexStats: {} }], cursor: {} }, me.db)).documents || []).map(d => [d.name, d.accesses || {}])); }
+      catch (e) { useErr = errMsg(e).split('\n')[0]; }
+      if (cur !== me) return;
+      const sizes = me.stats?.indexSizes || {};
+      const rows = (li.documents || []).map(x => {
+        const props = [x.unique && 'unique', x.sparse && 'sparse', x.expireAfterSeconds != null && `TTL ${int(N(x.expireAfterSeconds))} s`, x.partialFilterExpression && `partial ${J(x.partialFilterExpression)}`, x.hidden && 'hidden', x.collation && `collation ${x.collation.locale || ''}`].filter(Boolean).join(' · ');
+        const a = use && use[x.name];
+        const ops = a ? N(a.ops) : null;
+        return `<tr><td>${esc(x.name)}</td><td>${esc(J(x.key))}</td><td>${esc(props)}</td><td class="num">${x.name in sizes ? bytes(N(sizes[x.name])) : '–'}</td><td class="num ${use && ops === 0 && x.name !== '_id_' ? 'warn' : ''}">${a ? int(ops) : '–'}</td><td>${a && a.since ? esc(dateText(a.since.$date ?? a.since)) : ''}</td></tr>`;
+      });
+      $('g-idx').innerHTML = `<table><thead><tr><th>index</th><th>keys</th><th>properties</th><th>size</th><th>used</th><th>counted since</th></tr></thead><tbody>${rows.join('')}</tbody></table>` +
+        `<div class="note">${useErr ? `Use counts are not available: ${esc(useErr)}` : `"used" counts the operations that used each index on the server that answered, since it last started or the index was made. An index with 0 may be unused.`}</div>`;
+    } catch (e) { if (cur !== me) return; me.loaded.idx = false; $('g-idx').innerHTML = ''; showErr(errMsg(e)); }
+  }
+
+  // ---- Explain ---------------------------------------------------------------------------------------
+  async function explain(withStats) {
+    if (!cur) return;
+    const me = cur; let q; try { q = query(); } catch (e) { showErr(e.message); return; }
+    showErr(''); $('g-plan').innerHTML = '<div class="empty">asking the planner…</div>';
+    try {
+      const r = await mongo(`{"explain": ${findText(q, page.skip, pageSize())}, "verbosity": ${J(withStats ? 'executionStats' : 'queryPlanner')}}`, me.db);
+      if (cur !== me) return;
+      const x = r.reply || {}, qp = x.queryPlanner || {}, es = x.executionStats;
+      const root = withStats && es ? es.executionStages : (qp.winningPlan?.queryPlan || qp.winningPlan);
+      const stages = [];
+      const kids = n => [].concat(n.inputStage || [], n.inputStages || [], (n.shards || []).map(s => s.executionStages || s.winningPlan?.queryPlan || s.winningPlan).filter(Boolean));
+      (function collect(n) { if (!n) return; stages.push(n.stage); kids(n).forEach(collect); })(root);
+      const scan = stages.includes('COLLSCAN'), ix = stages.find(s => s === 'IXSCAN' || s === 'EXPRESS_IXSCAN' || s === 'IDHACK' || s === 'EXPRESS_CLUSTERED_IXSCAN');
+      const verdict = scan ? '<span class="warn">COLLSCAN: reads every document of the collection</span>' : ix ? '<span class="good">Uses an index</span>' : 'No collection scan';
+      const tree = n => {
+        if (!n) return '';
+        const bits = [n.indexName && `index ${esc(n.indexName)}`, n.keyPattern && esc(J(n.keyPattern)), n.direction && n.direction !== 'forward' && esc(n.direction),
+          n.nReturned != null && `returned ${int(N(n.nReturned))}`, n.keysExamined != null && `keys ${int(N(n.keysExamined))}`, n.docsExamined != null && `docs ${int(N(n.docsExamined))}`,
+          n.filter && `filter ${esc(J(n.filter).slice(0, 160))}`, n.shardName && `shard ${esc(n.shardName)}`].filter(Boolean).join(' · ');
+        return `<div><span class="st ${n.stage === 'COLLSCAN' ? 'warn' : ''}">${esc(n.stage || '?')}</span> <span class="dt">${bits}</span>${kids(n).map(c => `<div class="lvl">${tree(c)}</div>`).join('')}</div>`;
+      };
+      const head = es ? `<div class="stats">${[[int(N(es.nReturned)), 'returned'], [int(N(es.totalKeysExamined)), 'keys examined'], [int(N(es.totalDocsExamined)), 'documents examined'], [int(N(es.executionTimeMillis)) + ' ms', 'time']].map(([v, l]) => `<div><span class="v">${v}</span><span class="l">${l}</span></div>`).join('')}</div>` : '';
+      const rejected = (qp.rejectedPlans || []).length;
+      $('g-plan').innerHTML = head + `<div class="plan"><div>${verdict}${rejected ? ` <span class="dt">· ${rejected} other plan${rejected === 1 ? '' : 's'} considered</span>` : ''}</div><div style="margin-top:6px">${tree(root) || '<span class="dt">The server sent no plan.</span>'}</div></div>`;
+    } catch (e) { if (cur !== me) return; $('g-plan').innerHTML = ''; showErr(errMsg(e)); }
+  }
+  $('plan').onclick = () => explain(false);
+  $('plan-run').onclick = () => explain(true);
+
+  // ---- Aggregate ---------------------------------------------------------------------------------------
+  async function runPipeline() {
+    if (!cur) return;
+    const me = cur, src = $('pipeline').value.trim(); if (!src) return;
+    let p; try { p = toJson(src); } catch (e) { showErr(`pipeline: ${e.message}`); return; }
+    if (src[0] !== '[') { showErr('pipeline: write a list of stages, in [ ]'); return; }
+    // A widget cannot write: Krust asks before $out and $merge, and a widget cannot ask.
+    if (/"\$(out|merge)":/.test(p)) { showErr('pipeline: $out and $merge write their result, which Krust runs only after you approve it. Ask Claude Code in Krust instead.'); return; }
+    showErr(''); $('s-agg').textContent = 'running…';
+    const t0 = performance.now();
+    try {
+      const r = await mongo(`{"aggregate": ${J(me.coll)}, "pipeline": ${p}, "cursor": {}}`, me.db);
+      if (cur !== me) return;
+      const docs = r.documents || [];
+      $('g-agg').innerHTML = docs.length ? docs.map(d => `<pre class="doc">${pretty(d)}</pre>`).join('') : '<div class="empty">No documents.</div>';
+      $('s-agg').textContent = `${docs.length} document${docs.length === 1 ? '' : 's'}${r.truncated ? ' (cut at 1000 documents or 256 KiB: add $limit or $project)' : ''} · ${Math.round(performance.now() - t0)} ms${r.via ? ' · via ' + r.via : ''}`;
+    } catch (e) { $('s-agg').textContent = ''; $('g-agg').innerHTML = ''; showErr(errMsg(e)); }
+  }
+  $('run').onclick = runPipeline;
+  $('pipeline').onkeydown = e => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); runPipeline(); } };
+
+  $('psize').value = [20, 50, 100].includes(+CONFIG.pageSize) ? String(+CONFIG.pageSize) : '20';
+  init();
+})();
+</script>
+</body></html>

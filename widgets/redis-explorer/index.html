@@ -1,0 +1,1017 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="_lib/uPlot.min.css">
+<script src="_lib/uPlot.iife.min.js"></script>
+<style>
+  :root {
+    --sb: 270px; --mon: 210px;
+    --pane: color-mix(in srgb, var(--krust-fg) 3.5%, transparent);
+    --pane2: color-mix(in srgb, var(--krust-fg) 6%, transparent);
+    --hover: color-mix(in srgb, var(--krust-fg) 7%, transparent);
+    --sel: color-mix(in srgb, var(--krust-accent) 26%, transparent);
+    --selblur: color-mix(in srgb, var(--krust-fg) 11%, transparent);
+    --line: var(--krust-grid);
+    --red: #ff8a84; --amber: #f5c26b; --green: #6fd08c;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: transparent; color: var(--krust-fg); font: 12px var(--krust-font); overflow: hidden; }
+  body { -webkit-user-select: none; user-select: none; cursor: default; }
+  .sel-ok { -webkit-user-select: text; user-select: text; cursor: text; }
+  button, input, select { font: inherit; color: inherit; }
+  ::-webkit-scrollbar { width: 9px; height: 9px; }
+  ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--krust-fg) 18%, transparent); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
+  ::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--krust-fg) 30%, transparent); }
+  ::-webkit-scrollbar-corner { background: transparent; }
+
+  .app { display: flex; flex-direction: column; height: 100%; }
+
+  /* Toolbar */
+  .toolbar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--pane); min-height: 38px; flex-wrap: nowrap; }
+  .brand { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 12.5px; white-space: nowrap; }
+  .brand svg { flex: none; }
+  .conn { font: 11px var(--krust-mono); color: var(--krust-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .sp { flex: 1; min-width: 4px; }
+  .search { display: flex; align-items: center; gap: 5px; height: 24px; padding: 0 7px; border-radius: 6px; background: var(--pane2); border: 1px solid transparent; min-width: 120px; width: 240px; }
+  .search:focus-within { border-color: var(--krust-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--krust-accent) 25%, transparent); }
+  .search input { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; font: 11.5px var(--krust-mono); }
+  .search input::placeholder { color: var(--krust-muted); font-family: var(--krust-font); }
+  .kbd { font: 10px var(--krust-font); color: var(--krust-muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; line-height: 15px; }
+  .tb-btn { height: 24px; min-width: 26px; padding: 0 7px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; border-radius: 6px; border: 1px solid transparent; background: transparent; cursor: default; font-size: 11.5px; white-space: nowrap; }
+  .tb-btn:hover { background: var(--hover); }
+  .tb-btn:active { background: var(--pane2); }
+  .tb-btn.on { background: var(--sel); }
+  .tb-btn svg { opacity: .85; }
+  .popsel { height: 24px; border-radius: 6px; border: 1px solid transparent; background: var(--pane2); padding: 0 6px; font-size: 11.5px; outline: none; }
+  .popsel:focus { border-color: var(--krust-accent); }
+  .popsel option { background: var(--krust-bg); }
+
+  .main { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+
+  /* Sidebar */
+  .sidebar { width: var(--sb); min-width: 170px; max-width: 70%; display: flex; flex-direction: column; background: var(--pane); }
+  .side-head { display: flex; align-items: center; gap: 6px; padding: 7px 10px 5px; color: var(--krust-muted); font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+  .side-head .count { font: 10.5px var(--krust-mono); text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .tree { flex: 1; min-height: 0; overflow: auto; position: relative; outline: none; padding-bottom: 6px; }
+  .spacer { position: relative; }
+  .row { position: absolute; left: 4px; right: 4px; height: 22px; display: flex; align-items: center; gap: 5px; padding-right: 8px; border-radius: 5px; white-space: nowrap; font: 11.5px var(--krust-mono); }
+  .row:hover { background: var(--hover); }
+  .row.sel { background: var(--selblur); }
+  .tree:focus .row.sel { background: var(--sel); }
+  .row.cur .lbl { font-weight: 600; }
+  .row .chev { width: 12px; flex: none; display: inline-flex; justify-content: center; color: var(--krust-muted); transition: transform .12s ease; }
+  .row .chev.open { transform: rotate(90deg); }
+  .row .lbl { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+  .row .cnt { color: var(--krust-muted); font-size: 10.5px; }
+  .row.f .lbl { font-family: var(--krust-font); font-size: 12px; }
+  .badge { flex: none; width: 34px; text-align: center; font: 600 8.5px var(--krust-font); letter-spacing: .04em; border-radius: 3px; padding: 1.5px 0; color: var(--c); background: color-mix(in srgb, var(--c) 17%, transparent); }
+  .side-foot { padding: 5px 10px; border-top: 1px solid var(--line); color: var(--krust-muted); font-size: 10.5px; display: flex; gap: 6px; align-items: center; min-height: 26px; }
+  .side-foot .more { margin-left: auto; }
+  .empty-tree { padding: 18px 14px; color: var(--krust-muted); text-align: center; line-height: 1.5; }
+
+  .vsplit { width: 5px; margin: 0 -2px; z-index: 2; cursor: col-resize; position: relative; flex: none; }
+  .vsplit::after { content: ''; position: absolute; left: 2px; top: 0; bottom: 0; width: 1px; background: var(--line); }
+  .hsplit { height: 5px; margin: -2px 0; z-index: 2; cursor: row-resize; position: relative; flex: none; }
+  .hsplit::after { content: ''; position: absolute; top: 2px; left: 0; right: 0; height: 1px; background: var(--line); }
+  .vsplit:hover::after, .vsplit.drag::after { background: var(--krust-accent); width: 2px; left: 1.5px; }
+  .hsplit:hover::after, .hsplit.drag::after { background: var(--krust-accent); height: 2px; top: 1.5px; }
+
+  .right { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+
+  /* Inspector */
+  .inspector { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .ihead { display: flex; align-items: center; gap: 8px; padding: 9px 12px 6px; }
+  .kname { font: 600 13.5px var(--krust-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+  .pills { display: flex; gap: 5px; padding: 0 12px 8px; flex-wrap: wrap; }
+  .pill { display: inline-flex; gap: 5px; align-items: baseline; border: 1px solid var(--line); border-radius: 5px; padding: 1px 7px; font: 10.5px var(--krust-mono); white-space: nowrap; }
+  .pill b { font: 600 9px var(--krust-font); color: var(--krust-muted); letter-spacing: .05em; text-transform: uppercase; }
+  .ibar { display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--pane); min-height: 32px; }
+  .ibar:empty { display: none; }
+  .seg { display: inline-flex; background: var(--pane2); border-radius: 6px; padding: 2px; gap: 1px; }
+  .seg button { border: 0; background: transparent; border-radius: 4px; padding: 1px 9px; font-size: 11px; height: 19px; cursor: default; }
+  .seg button.on { background: var(--krust-bg); box-shadow: 0 0 0 .5px var(--line), 0 1px 2px rgba(0,0,0,.25); }
+  .filter { height: 22px; border-radius: 5px; border: 1px solid var(--line); background: transparent; padding: 0 7px; outline: none; font: 11px var(--krust-mono); width: 180px; }
+  .filter:focus { border-color: var(--krust-accent); }
+  .meta { color: var(--krust-muted); font-size: 10.5px; white-space: nowrap; }
+  .ibody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  pre.val { margin: 0; flex: 1; min-height: 0; overflow: auto; padding: 10px 12px; font: 11.5px/1.5 var(--krust-mono); white-space: pre-wrap; word-break: break-all; }
+  pre.val.nowrap { white-space: pre; word-break: normal; }
+  .jk { color: var(--krust-series-1); } .js { color: var(--krust-series-3); } .jn { color: var(--krust-series-4); } .jb { color: var(--krust-series-5); }
+  .hexo { color: var(--krust-muted); } .hexa { color: var(--krust-series-3); }
+
+  .tblwrap { flex: 1; min-height: 60px; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font: 11px var(--krust-mono); table-layout: fixed; }
+  th { text-align: left; color: var(--krust-muted); font: 600 10px var(--krust-font); text-transform: uppercase; letter-spacing: .04em; position: sticky; top: 0; background: var(--krust-bg); padding: 5px 10px; border-bottom: 1px solid var(--line); z-index: 1; }
+  td { padding: 3px 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--krust-fg) 2.2%, transparent); }
+  tbody tr:hover td { background: var(--hover); }
+  tbody tr.sel td { background: var(--sel); }
+  td.idx, th.idx { width: 56px; color: var(--krust-muted); text-align: right; }
+  td.num, th.num { width: 110px; text-align: right; }
+  tr.more td { text-align: center; color: var(--krust-accent); cursor: pointer; padding: 6px; }
+  .preview { height: 34%; min-height: 70px; border-top: 1px solid var(--line); display: flex; flex-direction: column; }
+  .preview .ph { display: flex; align-items: center; gap: 8px; padding: 4px 12px; color: var(--krust-muted); font-size: 10.5px; background: var(--pane); }
+  .preview .ph .pk { font: 600 10.5px var(--krust-mono); color: var(--krust-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .placeholder { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--krust-muted); text-align: center; padding: 20px; }
+  .placeholder .big { font-size: 13px; color: var(--krust-fg); opacity: .8; }
+  .notice { padding: 5px 12px; font-size: 11px; color: var(--amber); background: color-mix(in srgb, var(--amber) 10%, transparent); }
+  .err { color: var(--red); }
+
+  /* Monitor */
+  .monitor { height: min(var(--mon), 50%); min-height: 110px; flex: none; display: flex; flex-direction: column; background: var(--pane); overflow: hidden; }
+  .mhead { display: flex; align-items: center; gap: 8px; padding: 6px 12px 0; }
+  .mhead h2 { margin: 0; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--krust-muted); }
+  .mhead .hover { font: 10.5px var(--krust-mono); color: var(--krust-muted); }
+  .mbody { flex: 1; min-height: 0; display: flex; gap: 10px; padding: 6px 12px 8px; }
+  .stats { width: 196px; flex: none; overflow: hidden; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; align-content: start; }
+  .stat .k { color: var(--krust-muted); font-size: 9.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+  .stat .v { font: 600 14px var(--krust-mono); white-space: nowrap; }
+  .stat.hero { grid-column: 1 / -1; }
+  .stat.hero .v { font-size: 24px; line-height: 1.1; color: var(--krust-accent); }
+  .stat { min-width: 0; }
+  .stat .d { color: var(--krust-muted); font: 10px var(--krust-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chart { flex: 1; min-width: 0; min-height: 0; position: relative; }
+  .legend { display: flex; gap: 12px; font-size: 10.5px; color: var(--krust-muted); }
+  .legend i { display: inline-block; width: 12px; height: 2px; vertical-align: middle; margin-right: 4px; }
+  .tabs { display: inline-flex; gap: 1px; background: var(--pane2); border-radius: 6px; padding: 2px; flex: none; }
+  .tabs button { border: 0; background: transparent; border-radius: 4px; padding: 0 10px; height: 20px; font: 600 11px var(--krust-font); color: var(--krust-muted); display: inline-flex; align-items: center; gap: 5px; cursor: default; }
+  .tabs button:hover { color: var(--krust-fg); }
+  .tabs button.on { background: var(--krust-bg); color: var(--krust-fg); box-shadow: 0 0 0 .5px var(--line), 0 1px 2px rgba(0,0,0,.25); }
+  .tbadge { font: 600 9.5px var(--krust-mono); border-radius: 8px; padding: 0 5px; line-height: 14px; background: var(--pane2); color: var(--krust-muted); }
+  .tbadge.new { background: var(--red); color: #fff; }
+  .tbadge:empty { display: none; }
+  .monitor[data-tab="tp"] .slow-only, .monitor[data-tab="slow"] .tp-only { display: none !important; }
+  .slowpane { flex: 1; min-height: 0; overflow: auto; margin-top: 6px; border-top: 1px solid var(--line); outline: none; }
+  .slowpane td.cmd b { color: var(--krust-series-1); font-weight: 600; margin-right: 6px; }
+  .slowpane td.cmd .arg { color: var(--krust-fg); }
+  .slowpane td.when, .slowpane th.when { width: 92px; color: var(--krust-muted); }
+  .slowpane td.dur, .slowpane th.dur { width: 150px; text-align: right; }
+  .slowpane td.cli, .slowpane th.cli { width: 170px; color: var(--krust-muted); }
+  .slowpane tr.new td { animation: slowflash 1.6s ease-out; }
+  @keyframes slowflash { from { background: color-mix(in srgb, var(--red) 22%, transparent); } }
+  .dbar { display: inline-block; height: 6px; border-radius: 3px; vertical-align: middle; margin-right: 7px; }
+  .slowempty { padding: 18px; text-align: center; color: var(--krust-muted); line-height: 1.6; }
+
+  /* Status bar */
+  .statusbar { display: flex; align-items: center; gap: 14px; padding: 0 10px; height: 22px; border-top: 1px solid var(--line); background: var(--pane2); color: var(--krust-muted); font-size: 10.5px; white-space: nowrap; overflow: hidden; }
+  .statusbar .mono { font-family: var(--krust-mono); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; background: var(--green); margin-right: 5px; vertical-align: middle; }
+  .dot.live { animation: pulse 1.6s ease-in-out infinite; } .dot.paused { background: var(--krust-muted); } .dot.bad { background: var(--red); }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .statusbar .err { overflow: hidden; text-overflow: ellipsis; }
+
+  /* Context menu + toast */
+  .menu { position: fixed; z-index: 50; min-width: 200px; padding: 4px; border-radius: 8px; background: var(--krust-bg); border: 1px solid var(--line); box-shadow: 0 8px 28px rgba(0,0,0,.35), 0 0 0 .5px rgba(0,0,0,.2); font-size: 12px; }
+  .menu div.mi { padding: 4px 10px; border-radius: 4px; display: flex; justify-content: space-between; gap: 18px; }
+  .menu div.mi:hover { background: var(--krust-accent); color: #fff; }
+  .menu div.mi span { opacity: .6; font-size: 11px; }
+  .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; }
+  .toast { position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%) translateY(8px); opacity: 0; background: var(--krust-bg); border: 1px solid var(--line); box-shadow: 0 6px 20px rgba(0,0,0,.3); border-radius: 8px; padding: 6px 12px; font-size: 11.5px; transition: all .18s ease; pointer-events: none; z-index: 60; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .spin { width: 12px; height: 12px; border: 1.5px solid var(--line); border-top-color: var(--krust-accent); border-radius: 50%; animation: rot .7s linear infinite; display: inline-block; }
+  @keyframes rot { to { transform: rotate(360deg); } }
+
+  @media (max-width: 620px) { .search { width: 150px; } .conn { display: none; } .stats { width: 130px; } }
+</style></head>
+<body>
+<div class="app" id="app">
+  <div class="toolbar">
+    <div class="brand">
+      <svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 1.5 14.5 4.6 8 7.7 1.5 4.6z" fill="#e5534b"/><path d="M1.5 7.8 8 10.9l6.5-3.1" fill="none" stroke="#e5534b" stroke-width="1.3" stroke-linejoin="round"/><path d="M1.5 10.9 8 14l6.5-3.1" fill="none" stroke="#e5534b" stroke-width="1.3" stroke-linejoin="round" opacity=".7"/></svg>
+      Redis Explorer
+    </div>
+    <span class="conn" id="conn"></span>
+    <span class="sp"></span>
+    <label class="search" title="SCAN MATCH pattern. Plain text matches anywhere; use * and ? for glob patterns.">
+      <svg width="12" height="12" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.8" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".6"/><path d="m10.6 10.6 3.6 3.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity=".6"/></svg>
+      <input id="q" placeholder="Filter keys" spellcheck="false" autocomplete="off">
+      <span class="kbd">⌘F</span>
+    </label>
+    <select class="popsel" id="tfilter" title="Key type">
+      <option value="all">All types</option><option value="string">String</option><option value="hash">Hash</option>
+      <option value="list">List</option><option value="set">Set</option><option value="zset">Sorted set</option><option value="stream">Stream</option>
+    </select>
+    <button class="tb-btn" id="refresh" title="Rescan keys and reload the value (⌘R)">
+      <svg width="13" height="13" viewBox="0 0 16 16"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M12.4 1.6v3h-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+  </div>
+
+  <div class="main">
+    <aside class="sidebar" id="sidebar">
+      <div class="side-head">Keys <span class="count" id="kcount"></span><span class="sp"></span><span id="scanspin"></span></div>
+      <div class="tree" id="tree" tabindex="0"><div class="spacer" id="spacer"></div></div>
+      <div class="side-foot" id="sfoot"></div>
+    </aside>
+    <div class="vsplit" id="vsplit" title="Drag to resize"></div>
+    <section class="right">
+      <div class="inspector" id="inspector">
+        <div class="placeholder"><svg width="38" height="38" viewBox="0 0 16 16" opacity=".35"><path d="M8 1.5 14.5 4.6 8 7.7 1.5 4.6z" fill="currentColor"/><path d="M1.5 7.8 8 10.9l6.5-3.1M1.5 10.9 8 14l6.5-3.1" fill="none" stroke="currentColor" stroke-width="1.2"/></svg><div class="big">Select a key</div><div>↑ ↓ to move · → ← to expand · ⌘F to filter</div></div>
+      </div>
+      <div class="hsplit" id="hsplit" title="Drag to resize"></div>
+      <div class="monitor" id="monitor" data-tab="tp">
+        <div class="mhead">
+          <div class="tabs" id="mtabs">
+            <button data-tab="tp" class="on" title="Throughput (⌘1)">Throughput</button>
+            <button data-tab="slow" title="Slow log (⌘2)">Slow log <span class="tbadge" id="slow-badge"></span></button>
+          </div>
+          <div class="legend tp-only"><span><i style="background:var(--krust-accent)"></i>ops/s</span><span><i style="background:var(--krust-muted)"></i>incl. this widget</span></div>
+          <span class="meta slow-only" id="slow-meta"></span>
+          <span class="sp"></span>
+          <span class="hover tp-only" id="hover"></span>
+          <input class="filter slow-only" id="slow-filter" placeholder="Filter commands" spellcheck="false" style="width:150px">
+          <div class="seg slow-only" id="slow-sort"><button data-s="new" class="on">Newest</button><button data-s="slow">Slowest</button></div>
+          <button class="tb-btn slow-only" id="slow-refresh" title="Reload the slow log">
+            <svg width="13" height="13" viewBox="0 0 16 16"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M12.4 1.6v3h-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <select class="popsel tp-only" id="every" title="Poll interval"><option value="1">1 s</option><option value="2" selected>2 s</option><option value="5">5 s</option></select>
+          <select class="popsel tp-only" id="win" title="Window"><option value="60">1 min</option><option value="300" selected>5 min</option><option value="900">15 min</option></select>
+          <button class="tb-btn tp-only" id="pause" title="Pause / resume (P)">❚❚</button>
+        </div>
+        <div class="slowpane slow-only" id="slow-pane" tabindex="0"><div class="slowempty">Loading the slow log…</div></div>
+        <div class="mbody tp-only">
+          <div class="stats">
+            <div class="stat hero" title="Commands per second processed by the server, minus the ones this widget sent"><div class="k">Ops / sec</div><div class="v" id="s-ops">–</div><div class="d" id="d-ops"></div></div>
+            <div class="stat"><div class="k">Clients</div><div class="v" id="s-cli">–</div><div class="d" id="d-cli"></div></div>
+            <div class="stat"><div class="k">Memory</div><div class="v" id="s-mem">–</div><div class="d" id="d-mem"></div></div>
+            <div class="stat" title="keyspace_hits / (hits + misses), since the server started"><div class="k">Hit rate</div><div class="v" id="s-hit">–</div><div class="d" id="d-hit"></div></div>
+            <div class="stat"><div class="k">Network</div><div class="v" id="s-net">–</div><div class="d" id="d-net"></div></div>
+          </div>
+          <div class="chart" id="chart"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="statusbar">
+    <span><span class="dot live" id="dot"></span><span id="st-conn">connecting…</span></span>
+    <span class="mono" id="st-ver"></span>
+    <span class="mono" id="st-up"></span>
+    <span class="mono" id="st-ks"></span>
+    <span class="err" id="st-err"></span>
+    <span class="sp"></span>
+    <span class="mono" id="st-via"></span>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+// Needs: a Krust Redis connection (plugin "redis") to Redis 6 or later (SCAN … TYPE). Nothing else: no Prometheus,
+// no Kubernetes reads. The widget only reads: DBSIZE, SCAN, TYPE, TTL, OBJECT ENCODING, MEMORY USAGE, GET, GETRANGE,
+// STRLEN, HLEN, LLEN, SCARD, ZCARD, XLEN, HSCAN, LRANGE, SSCAN, ZRANGE, XRANGE, INFO, SLOWLOG GET and SLOWLOG LEN.
+// Defaults are the test lab's (widget-dev/lab). Values Krust fills in from widget.json's params come last.
+const CONFIG = {
+  connection: 'krust-lab-redis-open',   // the lab's redis://redis-open.widget-lab.svc.cluster.local:6379
+  separator: ':',                       // key namespace separator for the tree
+  scanCount: 1000,                      // SCAN COUNT hint per call
+  maxKeys: 5000,                        // stop listing after this many keys
+  maxScanCalls: 200,                    // per type, so a huge keyspace can't run away
+  typeScanUpTo: 20000,                  // DBSIZE up to which "All types" lists by SCAN … TYPE (no per-key TYPE calls)
+  pageSize: 200,                        // elements per page in the value viewer
+  maxString: 262144,                    // bytes of a string fetched at most (GETRANGE beyond)
+  slowlogCount: 128,                    // SLOWLOG GET <n>
+  slowlogEvery: 10,                     // seconds between slow log reads
+  // The server's slow log settings, for the header only: a widget may not run CONFIG GET.
+  // Whoever installs the widget may read them with CONFIG GET slowlog-* and set them; null when unknown.
+  slowlogSlowerThanUs: null,            // slowlog-log-slower-than, in microseconds
+  slowlogMaxLen: null,                  // slowlog-max-len
+  ...((window.krust && krust.config) || {}),
+};
+
+(async () => {
+  await krust.ready;
+  const $ = id => document.getElementById(id);
+  const T = () => krust.theme;
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const escT = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  const errMsg = e => (e && (e.message || e.code)) || String(e);
+  const coll = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+  const bytes = v => { if (v == null || isNaN(v)) return '–'; const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB']; let i = 0; v = +v; while (Math.abs(v) >= 1024 && i < u.length - 1) { v /= 1024; i++; } return (i ? v.toFixed(v < 10 ? 2 : v < 100 ? 1 : 0) : Math.round(v)) + ' ' + u[i]; };
+  const num = v => v == null || isNaN(v) ? '–' : Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : Math.abs(v) >= 1e4 ? (v / 1e3).toFixed(1) + 'k' : Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
+  const int = v => v == null || isNaN(v) ? '–' : Number(v).toLocaleString('en-US');
+  // Names come from the data, and anyone who can write to the server picks them. krust.report's text
+  // goes back to Claude: quote names, short and in a plain character set, so they read as data.
+  const quoted = s => JSON.stringify(String(s).replace(/[^\w.:\/@#{}-]/g, '?').slice(0, 60));
+  const dur = s => { s = Math.max(0, Math.round(s)); if (s < 60) return s + 's'; if (s < 3600) return Math.floor(s / 60) + 'm ' + (s % 60) + 's'; if (s < 86400) return Math.floor(s / 3600) + 'h ' + Math.floor(s % 3600 / 60) + 'm'; return Math.floor(s / 86400) + 'd ' + Math.floor(s % 86400 / 3600) + 'h'; };
+  const TYPES = ['string', 'hash', 'list', 'set', 'zset', 'stream'];
+  const TMETA = {
+    string: { b: 'STR', c: 1, len: 'STRLEN', unit: 'bytes' }, hash: { b: 'HASH', c: 5, len: 'HLEN', unit: 'fields' },
+    list: { b: 'LIST', c: 2, len: 'LLEN', unit: 'items' }, set: { b: 'SET', c: 4, len: 'SCARD', unit: 'members' },
+    zset: { b: 'ZSET', c: 6, len: 'ZCARD', unit: 'members' }, stream: { b: 'STRM', c: 7, len: 'XLEN', unit: 'entries' },
+  };
+  const badge = t => { const m = TMETA[t]; return m ? `<span class="badge" style="--c:var(--krust-series-${m.c})">${m.b}</span>` : `<span class="badge" style="--c:var(--krust-muted)">${t === '?' ? '···' : esc(String(t).slice(0, 4).toUpperCase())}</span>`; };
+
+  // ---- Redis through Krust ---------------------------------------------------------------
+  const conn = CONFIG.connection;
+  let own = 0, via = '';
+  async function rc(command, ...args) {
+    own++;
+    const r = await krust.call('krust_plugin__redis__command', { command, args: args.map(String), target: conn });
+    if (r && typeof r === 'object') {
+      if (r.error) throw new Error(typeof r.error === 'string' ? r.error : JSON.stringify(r.error));
+      if ('reply' in r) { if (r.via && r.via !== via) { via = r.via; $('st-via').textContent = 'via ' + via; } return r.reply; }
+    }
+    if (typeof r === 'string') throw new Error(r);
+    return r;
+  }
+  const parseInfo = txt => { const o = {}; for (const l of String(txt).split(/\r?\n/)) { const i = l.indexOf(':'); if (i > 0 && l[0] !== '#') o[l.slice(0, i)] = l.slice(i + 1); } return o; };
+  $('conn').textContent = conn;
+  $('st-conn').textContent = conn;
+
+  // ---- toast / clipboard / context menu ------------------------------------------------------
+  let toastT;
+  const toast = msg => { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1400); };
+  async function copy(text, what) {
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch {}
+    if (!ok) { const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); try { ok = document.execCommand('copy'); } catch {} ta.remove(); }
+    toast(ok ? `Copied ${what || ''}`.trim() : 'Copy not allowed here');
+  }
+  let menuEl = null;
+  const closeMenu = () => { if (menuEl) { menuEl.remove(); menuEl = null; } };
+  function openMenu(x, y, items) {
+    closeMenu();
+    menuEl = document.createElement('div'); menuEl.className = 'menu';
+    menuEl.innerHTML = items.map((it, i) => it === '-' ? '<hr>' : `<div class="mi" data-i="${i}">${esc(it.label)}${it.kbd ? `<span>${esc(it.kbd)}</span>` : ''}</div>`).join('');
+    document.body.appendChild(menuEl);
+    const r = menuEl.getBoundingClientRect();
+    menuEl.style.left = Math.min(x, innerWidth - r.width - 4) + 'px';
+    menuEl.style.top = Math.min(y, innerHeight - r.height - 4) + 'px';
+    menuEl.onmousedown = e => e.stopPropagation();
+    menuEl.onclick = e => { const d = e.target.closest('[data-i]'); if (!d) return; const it = items[+d.dataset.i]; closeMenu(); it.run(); };
+  }
+  addEventListener('mousedown', closeMenu);
+  addEventListener('blur', closeMenu);
+
+  // ---- split panes ---------------------------------------------------------------------------
+  const store = { get: k => { try { return localStorage.getItem('redis-explorer:' + k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem('redis-explorer:' + k, v); } catch {} } };
+  const root = document.documentElement;
+  if (store.get('sb')) root.style.setProperty('--sb', store.get('sb'));
+  if (store.get('mon')) root.style.setProperty('--mon', store.get('mon'));
+  function splitter(el, axis, prop, compute) {
+    el.addEventListener('pointerdown', e => {
+      e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add('drag');
+      document.body.style.cursor = axis === 'x' ? 'col-resize' : 'row-resize';
+      const move = ev => { const v = compute(ev); root.style.setProperty(prop, v + 'px'); };
+      const up = () => { el.classList.remove('drag'); document.body.style.cursor = ''; el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); store.set(prop.slice(2), getComputedStyle(root).getPropertyValue(prop).trim()); renderTree(); };
+      el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
+    });
+  }
+  splitter($('vsplit'), 'x', '--sb', ev => Math.max(170, Math.min(innerWidth * 0.7, ev.clientX)));
+  splitter($('hsplit'), 'y', '--mon', ev => { const r = $('monitor').parentElement.getBoundingClientRect(); return Math.max(120, Math.min(r.height * 0.7, r.bottom - ev.clientY)); });
+  $('vsplit').ondblclick = () => { root.style.setProperty('--sb', '270px'); store.set('sb', '270px'); renderTree(); };
+  $('hsplit').ondblclick = () => { root.style.setProperty('--mon', '210px'); store.set('mon', '210px'); };
+
+  // ---- key list ------------------------------------------------------------------------------
+  const SEP = CONFIG.separator;
+  let keys = new Map();            // key -> type ('?' until known)
+  let tree = null, rows = [], cursorIdx = -1;
+  const expanded = new Set(), collapsedByUser = new Set();
+  let scanGen = 0, scanning = false, truncated = false, partial = false, scanMs = 0, dbsize = null, scanMode = '';
+  let selKey = null;
+
+  function pattern() {
+    const q = $('q').value.trim();
+    if (!q) return '*';
+    return /[*?[]/.test(q) ? q : '*' + q.replace(/([\\])/g, '\\$1') + '*';
+  }
+
+  async function scanKeys() {
+    const gen = ++scanGen;
+    scanning = true; truncated = false; partial = false;
+    $('scanspin').innerHTML = '<span class="spin"></span>';
+    const t0 = performance.now();
+    const found = new Map();
+    const pat = pattern(), tf = $('tfilter').value;
+    let lastPaint = 0;
+    const paint = force => { if (gen !== scanGen) return; const now = performance.now(); if (!force && now - lastPaint < 250) return; lastPaint = now; keys = found; buildTree(); };
+    try {
+      dbsize = Number(await rc('DBSIZE'));
+      const byType = tf !== 'all' || dbsize <= CONFIG.typeScanUpTo;
+      scanMode = byType ? 'type' : 'plain';
+      const loop = async (t) => {
+        let cur = '0', calls = 0;
+        do {
+          const args = [cur, 'MATCH', pat, 'COUNT', CONFIG.scanCount];
+          if (t) args.push('TYPE', t);
+          const [c, batch] = await rc('SCAN', ...args);
+          if (gen !== scanGen) return;
+          cur = String(c);
+          for (const k of batch || []) if (!found.has(k)) found.set(k, t || keys.get(k) || '?');
+          if (found.size >= CONFIG.maxKeys) { truncated = true; return; }
+          if (++calls >= CONFIG.maxScanCalls && cur !== '0') { partial = true; return; }
+          paint(false);
+        } while (cur !== '0');
+      };
+      if (tf !== 'all') await loop(tf);
+      else if (byType) await Promise.all(TYPES.map(loop));
+      else await loop(null);
+      if (gen !== scanGen) return;
+      scanMs = performance.now() - t0;
+      paint(true);
+      clearErr('scan');
+    } catch (e) {
+      if (gen === scanGen) setErr('scan', 'SCAN: ' + errMsg(e));
+    } finally {
+      if (gen === scanGen) { scanning = false; $('scanspin').innerHTML = ''; footer(); }
+    }
+  }
+
+  function buildTree() {
+    tree = { name: '', path: '', kids: new Map(), keys: [], count: 0 };
+    for (const k of keys.keys()) {
+      const parts = k.split(SEP);
+      let node = tree; node.count++;
+      for (let i = 0; i < parts.length - 1; i++) {
+        let c = node.kids.get(parts[i]);
+        if (!c) { c = { name: parts[i], path: parts.slice(0, i + 1).join(SEP) + SEP, kids: new Map(), keys: [], count: 0 }; node.kids.set(parts[i], c); }
+        c.count++; node = c;
+      }
+      node.keys.push(k);
+    }
+    // Small result or an active filter: open every folder the user hasn't closed.
+    if (keys.size <= 300 || $('q').value.trim()) {
+      const walk = n => { for (const c of n.kids.values()) { if (!collapsedByUser.has(c.path)) expanded.add(c.path); walk(c); } };
+      walk(tree);
+    }
+    flatten();
+  }
+
+  function flatten() {
+    const prev = rows[cursorIdx];
+    rows = [];
+    const walk = (node, depth) => {
+      const kids = [...node.kids.values()].sort((a, b) => coll.compare(a.name, b.name));
+      for (const c of kids) { const open = expanded.has(c.path); rows.push({ f: true, node: c, depth, open }); if (open) walk(c, depth + 1); }
+      for (const k of node.keys.slice().sort(coll.compare)) rows.push({ f: false, key: k, depth, label: k.slice(node.path.length) });
+    };
+    if (tree) walk(tree, 0);
+    if (prev) cursorIdx = rows.findIndex(r => prev.f ? r.f && r.node.path === prev.node.path : !r.f && r.key === prev.key);
+    else if (selKey) cursorIdx = rows.findIndex(r => !r.f && r.key === selKey);
+    footer(); renderTree();
+  }
+
+  const ROW = 22;
+  const treeEl = $('tree'), spacer = $('spacer');
+  function renderTree() {
+    if (!tree) return;
+    if (!rows.length) {
+      spacer.style.height = '0px';
+      spacer.innerHTML = scanning ? '' : `<div class="empty-tree">${$('q').value.trim() || $('tfilter').value !== 'all' ? 'No keys match.' : 'The database is empty.'}</div>`;
+      return;
+    }
+    spacer.style.height = rows.length * ROW + 'px';
+    const top = treeEl.scrollTop, h = treeEl.clientHeight;
+    const a = Math.max(0, Math.floor(top / ROW) - 10), b = Math.min(rows.length, Math.ceil((top + h) / ROW) + 10);
+    let html = '';
+    for (let i = a; i < b; i++) {
+      const r = rows[i], pad = 6 + r.depth * 14;
+      const cls = 'row' + (r.f ? ' f' : '') + (i === cursorIdx ? ' sel' : '') + (!r.f && r.key === selKey ? ' cur' : '');
+      if (r.f) html += `<div class="${cls}" data-i="${i}" style="top:${i * ROW}px;padding-left:${pad}px"><span class="chev${r.open ? ' open' : ''}"><svg width="8" height="8" viewBox="0 0 8 8"><path d="M2.5 1 6 4 2.5 7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="lbl">${esc(r.node.name) || '<i>(empty)</i>'}</span><span class="cnt">${int(r.node.count)}</span></div>`;
+      else {
+        const t = keys.get(r.key);
+        if (t === '?') queueType(r.key);
+        html += `<div class="${cls}" data-i="${i}" title="${esc(r.key)}" style="top:${i * ROW}px;padding-left:${pad}px"><span class="chev"></span>${badge(t)}<span class="lbl">${esc(r.label) || '<i>(empty)</i>'}</span></div>`;
+      }
+    }
+    spacer.innerHTML = html;
+  }
+  let rafT = 0;
+  const renderSoon = () => { if (!rafT) rafT = requestAnimationFrame(() => { rafT = 0; renderTree(); }); };
+  treeEl.addEventListener('scroll', renderSoon);
+  new ResizeObserver(renderSoon).observe(treeEl);
+
+  // Lazy TYPE lookups, only used for big keyspaces listed with a plain SCAN.
+  const typeQ = new Set(); let typeBusy = 0;
+  function queueType(k) { if (typeQ.has(k)) return; typeQ.add(k); pumpTypes(); }
+  function pumpTypes() {
+    while (typeBusy < 4 && typeQ.size) {
+      const k = typeQ.values().next().value; typeQ.delete(k); typeBusy++;
+      rc('TYPE', k).then(t => { if (keys.has(k)) keys.set(k, String(t)); }).catch(() => {}).finally(() => { typeBusy--; renderSoon(); pumpTypes(); });
+    }
+  }
+
+  function footer() {
+    const n = keys.size;
+    $('kcount').textContent = tree ? int(n) + (dbsize != null && ($('q').value.trim() || $('tfilter').value !== 'all') ? ' / ' + int(dbsize) : '') : '';
+    let html = '';
+    if (scanning) html = `Scanning… ${int(n)}`;
+    else if (truncated) html = `<span style="color:var(--amber)">First ${int(CONFIG.maxKeys)} keys. Narrow the filter.</span>`;
+    else if (partial) html = `<span style="color:var(--amber)">Partial scan. Narrow the filter.</span>`;
+    else if (tree) {
+      html = `${int(n)} key${n === 1 ? '' : 's'} · ${Math.round(scanMs)} ms`;
+      if (scanMode === 'type' && $('tfilter').value === 'all' && pattern() === '*' && dbsize != null && dbsize > n) html += ` · <span title="Keys of module types (JSON, TimeSeries, …) are not listed by type scans">${int(dbsize - n)} other</span>`;
+    }
+    $('sfoot').innerHTML = html;
+  }
+
+  // Tree interaction
+  function toggle(i, open) {
+    const r = rows[i]; if (!r || !r.f) return;
+    const want = open ?? !r.open;
+    if (want) { expanded.add(r.node.path); collapsedByUser.delete(r.node.path); } else { expanded.delete(r.node.path); collapsedByUser.add(r.node.path); }
+    cursorIdx = i; flatten();
+  }
+  function setAll(open) {
+    const walk = n => { for (const c of n.kids.values()) { if (open) { expanded.add(c.path); collapsedByUser.delete(c.path); } else { expanded.delete(c.path); collapsedByUser.add(c.path); } walk(c); } };
+    if (tree) walk(tree);
+    cursorIdx = -1; flatten();
+  }
+  function moveTo(i, open = true) {
+    if (!rows.length) return;
+    cursorIdx = Math.max(0, Math.min(rows.length - 1, i));
+    const top = cursorIdx * ROW;
+    if (top < treeEl.scrollTop) treeEl.scrollTop = top;
+    else if (top + ROW > treeEl.scrollTop + treeEl.clientHeight) treeEl.scrollTop = top + ROW - treeEl.clientHeight;
+    renderTree();
+    const r = rows[cursorIdx];
+    if (open && r && !r.f) openKeyDebounced(r.key);
+  }
+  spacer.addEventListener('mousedown', e => {
+    const el = e.target.closest('.row'); if (!el) return;
+    const i = +el.dataset.i, r = rows[i];
+    if (e.button !== 0) return;
+    if (r.f) { if (e.target.closest('.chev') || e.detail === 2) toggle(i); else { cursorIdx = i; renderTree(); } }
+    else { cursorIdx = i; renderTree(); openKey(r.key); }
+  });
+  spacer.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    const el = e.target.closest('.row'); if (!el) return;
+    const i = +el.dataset.i, r = rows[i];
+    cursorIdx = i; renderTree(); treeEl.focus();
+    if (r.f) openMenu(e.clientX, e.clientY, [
+      { label: r.open ? 'Collapse' : 'Expand', kbd: r.open ? '←' : '→', run: () => toggle(i) },
+      { label: 'Filter to this folder', run: () => { $('q').value = r.node.path + '*'; scanKeys(); } },
+      '-',
+      { label: 'Copy prefix', run: () => copy(r.node.path, 'prefix') },
+      { label: 'Copy SCAN pattern', run: () => copy(`SCAN 0 MATCH ${r.node.path}* COUNT 1000`, 'command') },
+      '-',
+      { label: 'Expand all', run: () => setAll(true) },
+      { label: 'Collapse all', run: () => setAll(false) },
+    ]);
+    else openMenu(e.clientX, e.clientY, [
+      { label: 'Open', kbd: '↩', run: () => openKey(r.key) },
+      { label: 'Copy key name', kbd: '⌘C', run: () => copy(r.key, 'key name') },
+      { label: 'Copy read command', run: () => copy(readCmd(r.key, keys.get(r.key)), 'command') },
+      '-',
+      { label: 'Filter to this prefix', run: () => { const p = r.key.lastIndexOf(SEP); $('q').value = (p >= 0 ? r.key.slice(0, p + 1) : r.key) + '*'; scanKeys(); } },
+    ]);
+  });
+  const quote = s => /^[\w:.\-\/@]+$/.test(s) ? s : JSON.stringify(s);
+  const readCmd = (k, t) => ({ string: 'GET', hash: 'HSCAN %k 0', list: 'LRANGE %k 0 99', set: 'SSCAN %k 0', zset: 'ZRANGE %k 0 99 WITHSCORES', stream: 'XRANGE %k - + COUNT 100' }[t] || 'TYPE').replace(/^(\w+)$/, '$1 %k').replace('%k', quote(k));
+
+  treeEl.addEventListener('keydown', e => {
+    const r = rows[cursorIdx];
+    const page = Math.max(1, Math.floor(treeEl.clientHeight / ROW) - 1);
+    switch (e.key) {
+      case 'ArrowDown': moveTo(cursorIdx < 0 ? 0 : cursorIdx + 1); break;
+      case 'ArrowUp': moveTo(cursorIdx < 0 ? 0 : cursorIdx - 1); break;
+      case 'PageDown': moveTo(cursorIdx + page); break;
+      case 'PageUp': moveTo(cursorIdx - page); break;
+      case 'Home': moveTo(0); break;
+      case 'End': moveTo(rows.length - 1); break;
+      case 'ArrowRight': if (r && r.f) { if (!r.open) toggle(cursorIdx, true); else moveTo(cursorIdx + 1); } break;
+      case 'ArrowLeft':
+        if (r && r.f && r.open) toggle(cursorIdx, false);
+        else if (r) { for (let j = cursorIdx - 1; j >= 0; j--) if (rows[j].f && rows[j].depth < r.depth) { moveTo(j, false); break; } }
+        break;
+      case 'Enter': case ' ': if (r) r.f ? toggle(cursorIdx) : openKey(r.key); break;
+      case 'c': if ((e.metaKey || e.ctrlKey) && r) copy(r.f ? r.node.path : r.key, r.f ? 'prefix' : 'key name'); else return; break;
+      default: return;
+    }
+    e.preventDefault();
+  });
+
+  // Search + type filter
+  let qT;
+  $('q').addEventListener('input', () => { clearTimeout(qT); qT = setTimeout(scanKeys, 450); });
+  $('q').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { clearTimeout(qT); scanKeys(); treeEl.focus(); if (cursorIdx < 0) moveTo(0); e.preventDefault(); }
+    else if (e.key === 'Escape') { if ($('q').value) { $('q').value = ''; clearTimeout(qT); scanKeys(); } else treeEl.focus(); e.preventDefault(); }
+    else if (e.key === 'ArrowDown') { treeEl.focus(); moveTo(cursorIdx < 0 ? 0 : cursorIdx); e.preventDefault(); }
+  });
+  $('tfilter').onchange = () => scanKeys();
+  $('refresh').onclick = () => refreshAll();
+  function refreshAll() { scanKeys(); if (selKey) openKey(selKey, true); }
+
+  addEventListener('keydown', e => {
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); $('q').focus(); $('q').select(); }
+    else if ((mod && e.key.toLowerCase() === 'r') || e.key === 'F5') { e.preventDefault(); refreshAll(); toast('Refreshed'); }
+    else if (e.key === 'Escape') closeMenu();
+    else if (e.key.toLowerCase() === 'p' && !mod && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) $('pause').click();
+  });
+
+  // ---- value inspector ------------------------------------------------------------------------
+  const insp = $('inspector');
+  let valGen = 0, cur = null, ttlTimer = null, openT = null;
+  const openKeyDebounced = k => { clearTimeout(openT); openT = setTimeout(() => openKey(k), 120); };
+
+  async function openKey(key, keepView) {
+    clearTimeout(openT);
+    const gen = ++valGen;
+    selKey = key; store.set('key', key); renderTree();
+    const prevView = keepView && cur && cur.key === key ? cur.view : null;
+    insp.innerHTML = `<div class="ihead"><div class="kname sel-ok" title="${esc(key)}">${esc(key)}</div></div><div class="placeholder"><span class="spin"></span></div>`;
+    try {
+      const [type, ttl, enc, mem] = await Promise.all([
+        rc('TYPE', key), rc('TTL', key),
+        rc('OBJECT ENCODING', key).catch(() => null), rc('MEMORY USAGE', key).catch(() => null)]);
+      if (gen !== valGen) return;
+      if (type === 'none') {
+        insp.innerHTML = `<div class="ihead"><div class="kname sel-ok">${esc(key)}</div></div><div class="placeholder"><div class="big">This key no longer exists</div><div>It expired or was deleted since the scan.</div></div>`;
+        return;
+      }
+      if (keys.has(key)) { keys.set(key, type); renderSoon(); }
+      const m = TMETA[type];
+      const len = m ? Number(await rc(m.len, key)) : null;
+      if (gen !== valGen) return;
+      cur = { key, type, ttl: Number(ttl), ttlAt: Date.now() + Number(ttl) * 1000, enc, mem, len, rows: [], cursor: '0', done: false, sel: -1, filter: '', view: prevView || 'auto', str: null };
+      renderInspector();
+      await loadPage(gen);
+    } catch (e) {
+      if (gen !== valGen) return;
+      insp.innerHTML = `<div class="ihead"><div class="kname sel-ok">${esc(key)}</div></div><div class="placeholder err">${esc(errMsg(e))}</div>`;
+    }
+  }
+
+  function ttlText() {
+    if (!cur) return '';
+    if (cur.ttl === -1) return 'no expiry';
+    const left = (cur.ttlAt - Date.now()) / 1000;
+    return left <= 0 ? 'expired' : dur(left);
+  }
+  clearInterval(ttlTimer);
+  ttlTimer = setInterval(() => { const el = $('p-ttl'); if (el && cur && cur.ttl >= 0) { el.textContent = ttlText(); el.style.color = (cur.ttlAt - Date.now()) < 60000 ? 'var(--amber)' : ''; } }, 1000);
+
+  function renderInspector() {
+    const c = cur, m = TMETA[c.type] || {};
+    const pills = [
+      `<span class="pill"><b>Type</b>${esc(c.type)}</span>`,
+      `<span class="pill"><b>TTL</b><span id="p-ttl">${ttlText()}</span></span>`,
+      c.len != null ? `<span class="pill"><b>${c.type === 'string' ? 'Length' : 'Size'}</b>${int(c.len)} ${m.unit || ''}</span>` : '',
+      c.mem != null ? `<span class="pill" title="MEMORY USAGE (sampled for big collections)"><b>Memory</b>${bytes(c.mem)}</span>` : '',
+      c.enc ? `<span class="pill"><b>Encoding</b>${esc(c.enc)}</span>` : '',
+    ].join('');
+    insp.innerHTML = `
+      <div class="ihead">${badge(c.type)}<div class="kname sel-ok" title="${esc(c.key)}">${esc(c.key)}</div>
+        <button class="tb-btn" id="i-copy" title="Copy key name">
+          <svg width="13" height="13" viewBox="0 0 16 16"><rect x="5" y="5" width="8.5" height="8.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.5 3V2.5A1 1 0 0 0 9.5 1.5h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1H4" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
+        <button class="tb-btn" id="i-cmd" title="Copy the read command">CLI</button>
+        <button class="tb-btn" id="i-reload" title="Reload value">
+          <svg width="13" height="13" viewBox="0 0 16 16"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M12.4 1.6v3h-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      </div>
+      <div class="pills">${pills}</div>
+      <div class="ibar" id="ibar"></div>
+      <div class="ibody" id="ibody"><div class="placeholder"><span class="spin"></span></div></div>`;
+    $('i-copy').onclick = () => copy(c.key, 'key name');
+    $('i-cmd').onclick = () => copy(readCmd(c.key, c.type), 'command');
+    $('i-reload').onclick = () => openKey(c.key, true);
+  }
+
+  async function loadPage(gen) {
+    const c = cur, P = CONFIG.pageSize;
+    if (c.type === 'string') {
+      const big = c.len > CONFIG.maxString;
+      c.str = String(big ? await rc('GETRANGE', c.key, 0, CONFIG.maxString - 1) : await rc('GET', c.key) ?? '');
+      c.trunc = big;
+      if (gen !== valGen) return;
+      return renderString();
+    }
+    if (c.done) return;
+    let add = [];
+    if (c.type === 'hash' || c.type === 'set') {
+      const [nc, flat] = await rc(c.type === 'hash' ? 'HSCAN' : 'SSCAN', c.key, c.cursor, 'COUNT', P);
+      c.cursor = String(nc); c.done = c.cursor === '0';
+      if (c.type === 'hash') for (let i = 0; i < flat.length; i += 2) add.push([flat[i], flat[i + 1]]);
+      else add = flat.map(v => [v]);
+    } else if (c.type === 'list') {
+      const s = c.rows.length, vals = await rc('LRANGE', c.key, s, s + P - 1);
+      add = vals.map((v, i) => [s + i, v]); c.done = s + vals.length >= c.len || vals.length < P;
+    } else if (c.type === 'zset') {
+      const s = c.rows.length, flat = await rc('ZRANGE', c.key, s, s + P - 1, 'WITHSCORES');
+      if (flat.length && Array.isArray(flat[0])) flat.forEach((p, i) => add.push([s + i, p[0], p[1]]));
+      else for (let i = 0; i < flat.length; i += 2) add.push([s + i / 2, flat[i], flat[i + 1]]);
+      c.done = s + add.length >= c.len || add.length < P;
+    } else if (c.type === 'stream') {
+      const start = c.rows.length ? '(' + c.rows[c.rows.length - 1][0] : '-';
+      const ents = await rc('XRANGE', c.key, start, '+', 'COUNT', 100);
+      for (const [id, f] of ents) { const o = {}; if (Array.isArray(f)) for (let i = 0; i < f.length; i += 2) o[f[i]] = f[i + 1]; add.push([id, o]); }
+      c.done = ents.length < 100;
+    } else {
+      if (gen !== valGen) return;
+      $('ibody').innerHTML = `<div class="placeholder"><div class="big">No viewer for type “${esc(c.type)}”</div><div>Module types can be read with their own commands.</div></div>`;
+      return;
+    }
+    if (gen !== valGen) return;
+    // SCAN-family may repeat elements; keep the first.
+    if (c.type === 'hash' || c.type === 'set') { c.seen = c.seen || new Set(); add = add.filter(r => !c.seen.has(r[0]) && c.seen.add(r[0])); }
+    c.rows.push(...add);
+    // HSCAN/SSCAN can return an empty batch with a non-zero cursor; keep going a little.
+    if (!c.done && !add.length && (c.type === 'hash' || c.type === 'set') && (c.empties = (c.empties || 0) + 1) < 20) return loadPage(gen);
+    renderCollection();
+  }
+
+  // String viewer
+  function isJSON(s) { const t = s.trim(); if (!/^[\[{"]/.test(t) && !/^-?\d/.test(t)) return null; if (!/^[\[{]/.test(t)) return null; try { return JSON.parse(t); } catch { return null; } }
+  function hlJSON(obj) {
+    return escT(JSON.stringify(obj, null, 2)).replace(/("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|-?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b/g,
+      (m, s, colon, kw) => s ? (colon ? `<span class="jk">${s}</span>${colon}` : `<span class="js">${s}</span>`) : kw ? `<span class="jb">${m}</span>` : `<span class="jn">${m}</span>`);
+  }
+  function hexdump(str, max = 8192) {
+    const b = new TextEncoder().encode(str), n = Math.min(b.length, max); let out = '';
+    for (let o = 0; o < n; o += 16) {
+      let hex = '', asc = '';
+      for (let i = 0; i < 16; i++) { if (o + i < n) { const x = b[o + i]; hex += x.toString(16).padStart(2, '0') + (i === 7 ? '  ' : ' '); asc += x >= 32 && x < 127 ? String.fromCharCode(x) : '.'; } else hex += i === 7 ? '    ' : '   '; }
+      out += `<span class="hexo">${o.toString(16).padStart(8, '0')}</span>  ${hex} <span class="hexa">${escT(asc)}</span>\n`;
+    }
+    if (b.length > n) out += `<span class="hexo">… ${int(b.length - n)} more bytes</span>`;
+    return out;
+  }
+  function renderString() {
+    const c = cur, j = isJSON(c.str);
+    const modes = [['auto', 'Auto'], ['text', 'Text'], ['json', 'JSON'], ['hex', 'Hex']];
+    if (c.view === 'json' && !j) c.view = 'auto';
+    $('ibar').innerHTML = `<div class="seg" id="seg">${modes.map(([v, l]) => `<button data-v="${v}" class="${c.view === v ? 'on' : ''}" ${v === 'json' && !j ? 'disabled style="opacity:.4"' : ''}>${l}</button>`).join('')}</div>
+      <span class="meta">${j ? 'valid JSON' : 'text'}${c.trunc ? ` · first ${bytes(CONFIG.maxString)} of ${bytes(c.len)}` : ''}</span><span class="sp"></span>
+      <button class="tb-btn" id="s-copy">Copy value</button>`;
+    $('seg').onclick = e => { const b = e.target.closest('button[data-v]'); if (!b || b.disabled) return; c.view = b.dataset.v; renderString(); };
+    $('s-copy').onclick = () => copy(c.str, 'value');
+    const v = c.view === 'auto' ? (j ? 'json' : 'text') : c.view;
+    const body = v === 'json' ? hlJSON(j) : v === 'hex' ? hexdump(c.str) : escT(c.str) || '<span class="hexo">(empty string)</span>';
+    $('ibody').innerHTML = (c.trunc ? `<div class="notice">Showing the first ${bytes(CONFIG.maxString)} of ${bytes(c.len)}.</div>` : '') + `<pre class="val sel-ok ${v === 'hex' ? 'nowrap' : ''}">${body}</pre>`;
+  }
+
+  // Collection viewer
+  const short = v => { const s = typeof v === 'string' ? v : JSON.stringify(v); return s.length > 400 ? s.slice(0, 400) + '…' : s; };
+  function renderCollection() {
+    const c = cur, total = c.len;
+    const cols = { hash: [['Field'], ['Value']], list: [['#', 'idx'], ['Value']], set: [['Member']], zset: [['#', 'idx'], ['Member'], ['Score', 'num']], stream: [['ID', 'sid'], ['Fields']] }[c.type];
+    const f = c.filter.toLowerCase();
+    const match = r => !f || r.some(x => (typeof x === 'string' ? x : JSON.stringify(x)).toLowerCase().includes(f));
+    if (!$('cfilter')) {
+      $('ibar').innerHTML = `<input class="filter" id="cfilter" placeholder="Filter loaded ${TMETA[c.type].unit}" spellcheck="false"><span class="meta" id="cmeta"></span><span class="sp"></span><button class="tb-btn" id="c-more">Load more</button><button class="tb-btn" id="c-all" title="Load up to 5,000">Load all</button>`;
+      $('cfilter').value = c.filter;
+      $('cfilter').oninput = () => { c.filter = $('cfilter').value; renderCollection(); };
+      $('cfilter').onkeydown = e => { if (e.key === 'Escape') { $('cfilter').value = ''; c.filter = ''; renderCollection(); } };
+      $('c-more').onclick = () => more();
+      $('c-all').onclick = async () => { const gen = valGen; while (!cur.done && cur.rows.length < 5000 && gen === valGen) await loadPage(gen); };
+      $('ibody').innerHTML = `<div class="tblwrap" id="tw"></div><div class="preview" id="pv"><div class="ph"><span class="pk" id="pvk">Select a row to see the full value</span><button class="tb-btn" id="pv-copy" style="display:none">Copy</button></div><pre class="val sel-ok" id="pvv"></pre></div>`;
+      $('tw').addEventListener('click', e => { const tr = e.target.closest('tr[data-i]'); if (tr) { c.sel = +tr.dataset.i; renderCollection(); showRow(); } else if (e.target.closest('tr.more')) more(); });
+      $('tw').addEventListener('keydown', e => { if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return; e.preventDefault(); const vis = c.rows.map((r, i) => match(r) ? i : -1).filter(i => i >= 0); const p = vis.indexOf(c.sel); const n = vis[Math.max(0, Math.min(vis.length - 1, p + (e.key === 'ArrowDown' ? 1 : -1)))]; if (n != null) { c.sel = n; renderCollection(); showRow(); $('tw').querySelector('tr.sel')?.scrollIntoView({ block: 'nearest' }); } });
+      $('tw').tabIndex = 0; $('tw').style.outline = 'none';
+    }
+    $('cmeta').textContent = `${int(c.rows.length)} of ${int(total)} loaded`;
+    $('c-more').style.display = $('c-all').style.display = c.done ? 'none' : '';
+    const th = `<thead><tr>${cols.map(([n, k]) => `<th class="${k || ''}">${n}</th>`).join('')}</tr></thead>`;
+    let body = '';
+    c.rows.forEach((r, i) => {
+      if (!match(r)) return;
+      const cells = c.type === 'stream' ? [r[0], Object.entries(r[1]).map(([k, v]) => `${k}=${v}`).join('  ')] : r;
+      body += `<tr data-i="${i}" class="${i === c.sel ? 'sel' : ''}">${cells.map((x, j) => `<td class="${cols[j][1] || ''}">${esc(short(x))}</td>`).join('')}</tr>`;
+    });
+    if (!c.done) body += `<tr class="more"><td colspan="${cols.length}">Load ${CONFIG.pageSize} more…</td></tr>`;
+    if (!c.rows.length && c.done) body = `<tr><td colspan="${cols.length}" style="color:var(--krust-muted);text-align:center;padding:14px">Empty</td></tr>`;
+    const tw = $('tw'), st = tw.scrollTop;
+    tw.innerHTML = `<table>${th}<tbody>${body}</tbody></table>`;
+    tw.scrollTop = st;
+    if (c.type === 'stream') tw.querySelectorAll('th.sid, td.sid').forEach(el => el.style.width = '170px');
+  }
+  async function more() { const gen = valGen; const b = $('c-more'); if (b) b.innerHTML = '<span class="spin"></span>'; try { await loadPage(gen); } catch (e) { toast(errMsg(e)); } if ($('c-more')) $('c-more').textContent = 'Load more'; }
+  function showRow() {
+    const c = cur, r = c.rows[c.sel]; if (!r) return;
+    let label, val;
+    if (c.type === 'hash') { label = r[0]; val = r[1]; }
+    else if (c.type === 'list') { label = 'index ' + r[0]; val = r[1]; }
+    else if (c.type === 'set') { label = 'member'; val = r[0]; }
+    else if (c.type === 'zset') { label = `rank ${r[0]} · score ${r[2]}`; val = r[1]; }
+    else { label = r[0]; val = JSON.stringify(r[1]); }
+    $('pvk').textContent = label;
+    const j = typeof val === 'string' ? isJSON(val) : null;
+    $('pvv').innerHTML = j ? hlJSON(j) : escT(val);
+    $('pv-copy').style.display = '';
+    $('pv-copy').onclick = () => copy(String(val), 'value');
+  }
+
+  // ---- monitor --------------------------------------------------------------------------------
+  let paused = false, prev = null, pollT = null, hist = [], lastT = Date.now() / 1000, plot = null, server = null, lastInfo = null;
+  const errs = {};
+  function setErr(k, m) { errs[k] = m; showErrs(); }
+  function clearErr(k) { if (errs[k]) { delete errs[k]; showErrs(); } }
+  function showErrs() { const m = Object.values(errs).join(' · '); $('st-err').textContent = m; $('dot').className = 'dot ' + (m ? 'bad' : paused ? 'paused' : 'live'); }
+
+  function alpha(color, a) {
+    const c = String(color).trim();
+    let m = c.match(/^#([0-9a-f]{3})$/i);
+    if (m) { const [r, g, b] = m[1].split('').map(x => parseInt(x + x, 16)); return `rgba(${r},${g},${b},${a})`; }
+    m = c.match(/^#([0-9a-f]{6})/i);
+    if (m) { const v = parseInt(m[1], 16); return `rgba(${v >> 16 & 255},${v >> 8 & 255},${v & 255},${a})`; }
+    m = c.match(/rgba?\(([^)]+)\)/);
+    if (m) { const p = m[1].split(/[ ,\/]+/).filter(Boolean).slice(0, 3); return `rgba(${p.join(',')},${a})`; }
+    return c;
+  }
+  function makePlot() {
+    const el = $('chart'), th = T(), mono = th['--krust-mono'] || 'monospace';
+    if (plot) plot.destroy();
+    const ax = { stroke: th['--krust-muted'], grid: { stroke: th['--krust-grid'], width: 1 }, ticks: { show: false }, font: `10px ${mono}` };
+    plot = new uPlot({
+      width: Math.max(100, el.clientWidth), height: Math.max(60, el.clientHeight),
+      legend: { show: false }, padding: [6, 4, 0, 0],
+      cursor: { drag: { x: false, y: false }, points: { size: 6 } },
+      scales: { x: { time: true, range: () => [lastT - +$('win').value, lastT] }, y: { range: (u, mn, mx) => [0, Math.max(5, (mx || 0) * 1.2)] } },
+      axes: [{ ...ax, space: 95, values: (u, v) => v.map(t => new Date(t * 1000).toLocaleTimeString([], +$('win').value <= 300 ? { hour: '2-digit', minute: '2-digit', second: '2-digit' } : { hour: '2-digit', minute: '2-digit' })) }, { ...ax, size: 38, values: (u, v) => v.map(num) }],
+      series: [{},
+        { label: 'ops/s', stroke: th['--krust-accent'], width: 1.75, points: { show: false },
+          fill: u => { const g = u.ctx.createLinearGradient(0, u.bbox.top, 0, u.bbox.top + u.bbox.height); g.addColorStop(0, alpha(th['--krust-accent'], .32)); g.addColorStop(1, alpha(th['--krust-accent'], 0)); return g; } },
+        { label: 'all', stroke: alpha(th['--krust-muted'], .8), width: 1, dash: [3, 3], points: { show: false } }],
+      hooks: { setCursor: [u => { const i = u.cursor.idx; $('hover').textContent = i == null || u.data[0][i] == null ? '' : `${new Date(u.data[0][i] * 1000).toLocaleTimeString()} · ${num(u.data[1][i])} ops/s`; }] },
+    }, data(), el);
+  }
+  const data = () => [hist.map(h => h[0]), hist.map(h => h[1]), hist.map(h => h[2])];
+  new ResizeObserver(() => { const el = $('chart'); if (plot && el.clientWidth) plot.setSize({ width: el.clientWidth, height: Math.max(60, el.clientHeight) }); }).observe($('chart'));
+
+  async function poll() {
+    pollT = null;
+    if (paused) return;
+    try {
+      if (!server) {
+        server = parseInfo(await rc('INFO', 'server'));
+        server.at = Date.now() / 1000;
+        $('st-ver').textContent = `Redis ${server.redis_version} · ${server.redis_mode}`;
+      }
+      const info = parseInfo(await rc('INFO', 'stats', 'clients', 'memory', 'keyspace'));
+      const t = Date.now() / 1000;
+      const s = { t, cmds: +info.total_commands_processed, own, hits: +info.keyspace_hits, misses: +info.keyspace_misses, in: +info.total_net_input_bytes, out: +info.total_net_output_bytes };
+      if (prev && s.cmds >= prev.cmds) {
+        const dt = s.t - prev.t, d = s.cmds - prev.cmds;
+        hist.push([t, Math.max(0, d - (s.own - prev.own)) / dt, d / dt]);
+        s.rin = (s.in - prev.in) / dt; s.rout = (s.out - prev.out) / dt;
+      } else if (prev) { server = null; hist = []; }   // counters went back: server restarted
+      prev = s; lastT = t; lastInfo = info;
+      const win = +$('win').value;
+      while (hist.length && hist[0][0] < t - 900) hist.shift();
+      const inWin = hist.filter(h => h[0] >= t - win);
+      const latest = inWin.length ? inWin[inWin.length - 1][1] : null;
+      const peak = Math.max(0, ...inWin.map(h => h[1]));
+      const avg = inWin.length ? inWin.reduce((a, h) => a + h[1], 0) / inWin.length : null;
+      $('s-ops').textContent = num(latest);
+      $('d-ops').textContent = inWin.length ? `avg ${num(avg)} · peak ${num(peak)}` : 'measuring…';
+      $('s-cli').textContent = int(+info.connected_clients);
+      $('d-cli').textContent = `${int(+info.blocked_clients)} blocked`;
+      $('s-mem').textContent = bytes(+info.used_memory);
+      $('d-mem').textContent = (+info.maxmemory ? `of ${bytes(+info.maxmemory)}` : `peak ${bytes(+info.used_memory_peak)}`);
+      const hm = s.hits + s.misses;
+      $('s-hit').textContent = hm ? (100 * s.hits / hm).toFixed(hm && s.hits / hm > .999 ? 2 : 1) + '%' : '–';
+      $('d-hit').textContent = `${num(s.misses)} misses`;
+      $('s-net').textContent = s.rin != null ? bytes(s.rin + s.rout) + '/s' : '–';
+      $('d-net').textContent = s.rin != null ? `↓${bytes(s.rin)} ↑${bytes(s.rout)}` : '';
+      const ks = Object.entries(info).filter(([k]) => /^db\d+$/.test(k)).map(([k, v]) => { const o = Object.fromEntries(v.split(',').map(p => p.split('='))); return `${k}: ${int(+o.keys)} keys, ${int(+o.expires)} expiring`; });
+      $('st-ks').textContent = ks.join(' · ') || 'no keys';
+      $('st-up').textContent = server ? 'up ' + dur(+server.uptime_in_seconds + (t - server.at)) : '';
+      if (!plot) makePlot(); else plot.setData(data());
+      clearErr('poll');
+      krust.report({ text: `Redis ${conn}: ${int(dbsize ?? 0)} keys, ${latest == null ? 'measuring' : num(latest) + ' ops/s'} (peak ${num(peak)} over ${win / 60} min), ${info.connected_clients} clients, ${info.used_memory_human} used${slowSummary()}${selKey ? `, viewing key ${quoted(selKey)}` : ''}` });
+    } catch (e) {
+      setErr('poll', 'INFO: ' + errMsg(e));
+    }
+    schedule();
+  }
+  function schedule() { clearTimeout(pollT); if (!paused) pollT = setTimeout(poll, +$('every').value * 1000); }
+  $('every').onchange = () => schedule();
+  $('win').onchange = () => { if (plot) plot.setData(data()); poll(); };
+  $('pause').onclick = () => {
+    paused = !paused;
+    $('pause').textContent = paused ? '▶' : '❚❚';
+    $('pause').classList.toggle('on', paused);
+    showErrs();
+    if (!paused) { prev = null; poll(); } else clearTimeout(pollT);
+  };
+  krust.onThemeChange(() => { makePlot(); renderTree(); });
+
+  // ---- slow log ---------------------------------------------------------------------------------
+  // Entries: [id, unix time, duration µs, [args…], client addr, client name, …]; newer Redis adds fields after these.
+  let slow = [], slowLen = null, slowLoaded = false, slowBusy = false;
+  let slowSeen = Number(store.get('slowSeen') ?? -1), slowSort = 'new', slowSel = null, slowFlash = new Set();
+  const monitorEl = $('monitor');
+  const tab = () => monitorEl.dataset.tab;
+  const fmtUs = us => us >= 1e6 ? (us / 1e6).toFixed(2) + ' s' : us >= 1000 ? (us / 1000).toFixed(us >= 1e5 ? 0 : 1) + ' ms' : Math.round(us) + ' µs';
+  const ago = s => { s = Math.max(0, Date.now() / 1000 - s); return s < 60 ? Math.round(s) + 's ago' : s < 3600 ? Math.floor(s / 60) + 'm ago' : s < 86400 ? Math.floor(s / 3600) + 'h ago' : Math.floor(s / 86400) + 'd ago'; };
+  const cliQuote = a => /^[\w:.\-\/@*]+$/.test(a) ? a : JSON.stringify(a);
+  const cmdText = e => e.args.map(cliQuote).join(' ');
+
+  async function loadSlow() {
+    if (slowBusy) return;
+    slowBusy = true;
+    try {
+      const [list, len] = await Promise.all([rc('SLOWLOG GET', CONFIG.slowlogCount), rc('SLOWLOG LEN')]);
+      const before = new Set(slow.map(e => e.id));
+      slow = (list || []).map(e => ({ id: +e[0], ts: +e[1], us: +e[2], args: (e[3] || []).map(String), addr: e[4] || '', name: e[5] || '' }));
+      slowLen = +len;
+      if (slowLoaded) for (const e of slow) if (!before.has(e.id)) slowFlash.add(e.id);
+      slowLoaded = true;
+      clearErr('slow');
+    } catch (e) { setErr('slow', 'SLOWLOG: ' + errMsg(e)); }
+    finally { slowBusy = false; }
+    if (tab() === 'slow') markSlowSeen();
+    renderSlow();
+  }
+
+  function markSlowSeen() {
+    const max = slow.reduce((m, e) => Math.max(m, e.id), -1);
+    if (max > slowSeen) { slowSeen = max; store.set('slowSeen', String(max)); }
+  }
+
+  function renderSlow() {
+    // Tab badge: new entries in red while you're elsewhere, otherwise the total, muted.
+    const unread = slow.filter(e => e.id > slowSeen).length;
+    const b = $('slow-badge');
+    b.textContent = !slowLoaded ? '' : unread && tab() !== 'slow' ? String(unread) : slowLen ? String(slowLen) : '';
+    b.className = 'tbadge' + (unread && tab() !== 'slow' ? ' new' : '');
+    b.title = unread && tab() !== 'slow' ? `${unread} new since you last looked` : '';
+
+    const thr = CONFIG.slowlogSlowerThanUs, maxLen = CONFIG.slowlogMaxLen;
+    $('slow-meta').textContent = thr == null ? '' : thr < 0 ? 'logging disabled (slowlog-log-slower-than < 0)' :
+      `${thr === 0 ? 'logs every command' : 'logged when slower than ' + fmtUs(thr)}${maxLen ? ` · keeps last ${maxLen}` : ''}`;
+
+    const pane = $('slow-pane');
+    if (!slowLoaded) return;
+    const f = $('slow-filter').value.trim().toLowerCase();
+    let rows = slow.filter(e => !f || cmdText(e).toLowerCase().includes(f) || e.addr.includes(f) || e.name.toLowerCase().includes(f));
+    rows = rows.slice().sort(slowSort === 'slow' ? (a, b) => b.us - a.us : (a, b) => b.id - a.id);
+    if (!rows.length) {
+      pane.innerHTML = `<div class="slowempty">${slow.length ? 'No entries match the filter.' : `The slow log is empty.${thr > 0 ? `<br>No command has taken longer than ${fmtUs(thr)} yet.` : ''}`}</div>`;
+      return;
+    }
+    const maxUs = Math.max(...rows.map(e => e.us));
+    const durCol = us => us >= 100000 ? 'var(--red)' : us >= Math.max(20000, (thr || 10000) * 2) ? 'var(--amber)' : 'var(--krust-accent)';
+    let html = `<table><thead><tr><th class="idx">#</th><th class="when">When</th><th class="dur">Duration</th><th>Command</th><th class="cli">Client</th></tr></thead><tbody>`;
+    for (const e of rows) {
+      const [name, ...args] = e.args;
+      html += `<tr data-id="${e.id}" class="${e.id === slowSel ? 'sel' : ''}${slowFlash.has(e.id) ? ' new' : ''}" title="${esc(cmdText(e))}">
+        <td class="idx">${e.id}</td>
+        <td class="when" title="${esc(new Date(e.ts * 1000).toLocaleString())}">${ago(e.ts)}</td>
+        <td class="dur"><span class="dbar" style="width:${Math.max(3, Math.round(60 * e.us / maxUs))}px;background:${durCol(e.us)}"></span>${fmtUs(e.us)}</td>
+        <td class="cmd"><b>${esc(name || '?')}</b><span class="arg">${esc(args.map(cliQuote).join(' '))}</span></td>
+        <td class="cli">${esc(e.addr)}${e.name ? ' · ' + esc(e.name) : ''}</td></tr>`;
+    }
+    const st = pane.scrollTop;
+    pane.innerHTML = html + '</tbody></table>';
+    pane.scrollTop = st;
+    slowFlash = new Set();
+  }
+
+  function setTab(t) {
+    monitorEl.dataset.tab = t;
+    for (const b of $('mtabs').querySelectorAll('button')) b.classList.toggle('on', b.dataset.tab === t);
+    store.set('tab', t);
+    if (t === 'slow') { markSlowSeen(); loadSlow(); }
+    else if (plot) { const el = $('chart'); plot.setSize({ width: el.clientWidth, height: Math.max(60, el.clientHeight) }); }
+    renderSlow();
+  }
+  $('mtabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) setTab(b.dataset.tab); });
+  addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && (e.key === '1' || e.key === '2')) { e.preventDefault(); setTab(e.key === '1' ? 'tp' : 'slow'); } });
+  $('slow-sort').addEventListener('click', e => { const b = e.target.closest('button[data-s]'); if (!b) return; slowSort = b.dataset.s; for (const x of $('slow-sort').children) x.classList.toggle('on', x === b); renderSlow(); });
+  $('slow-filter').addEventListener('input', renderSlow);
+  $('slow-filter').addEventListener('keydown', e => { if (e.key === 'Escape') { $('slow-filter').value = ''; renderSlow(); } });
+  $('slow-refresh').onclick = () => loadSlow();
+
+  const slowEntry = el => { const tr = el.closest('tr[data-id]'); return tr ? slow.find(e => e.id === +tr.dataset.id) : null; };
+  const slowKey = e => e && e.args.length > 1 && !/^(SCAN|INFO|CONFIG|CLIENT|SLOWLOG|MEMORY|DBSIZE|PING|AUTH|HELLO|SELECT|FLUSHALL|FLUSHDB|EVAL|EVALSHA|FCALL|SCRIPT|FUNCTION|DEBUG|COMMAND|CLUSTER|ACL|LATENCY|MODULE|OBJECT|KEYS|MULTI|EXEC|SUBSCRIBE|PUBLISH|XREAD|XREADGROUP)$/i.test(e.args[0]) ? e.args[1] : null;
+  $('slow-pane').addEventListener('mousedown', e => { const x = slowEntry(e.target); if (x) { slowSel = x.id; renderSlow(); } });
+  $('slow-pane').addEventListener('dblclick', e => { const k = slowKey(slowEntry(e.target)); if (k) openKey(k); });
+  $('slow-pane').addEventListener('contextmenu', e => {
+    const x = slowEntry(e.target); if (!x) return;
+    e.preventDefault(); slowSel = x.id; renderSlow();
+    const k = slowKey(x);
+    openMenu(e.clientX, e.clientY, [
+      { label: 'Copy command', run: () => copy(cmdText(x), 'command') },
+      ...(k ? [{ label: `Open key “${k.length > 30 ? k.slice(0, 30) + '…' : k}”`, kbd: 'double-click', run: () => openKey(k) }] : []),
+      '-',
+      { label: `Show only ${x.args[0]}`, run: () => { $('slow-filter').value = x.args[0]; renderSlow(); } },
+      { label: 'Copy entry as JSON', run: () => copy(JSON.stringify({ id: x.id, time: new Date(x.ts * 1000).toISOString(), duration_us: x.us, command: x.args, client: x.addr, name: x.name }, null, 2), 'entry') },
+    ]);
+  });
+  $('slow-pane').addEventListener('keydown', e => {
+    if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return;
+    e.preventDefault();
+    const ids = [...$('slow-pane').querySelectorAll('tr[data-id]')].map(tr => +tr.dataset.id);
+    if (e.key === 'Enter') { const k = slowKey(slow.find(x => x.id === slowSel)); if (k) openKey(k); return; }
+    const i = ids.indexOf(slowSel), n = ids[Math.max(0, Math.min(ids.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+    if (n != null) { slowSel = n; renderSlow(); $('slow-pane').querySelector('tr.sel')?.scrollIntoView({ block: 'nearest' }); }
+  });
+  function slowSummary() {
+    if (!slowLoaded) return '';
+    if (!slow.length) return ', slow log empty';
+    const top = slow.reduce((a, e) => e.us > a.us ? e : a);
+    return `, slow log ${slowLen} entr${slowLen === 1 ? 'y' : 'ies'} (slowest ${fmtUs(top.us)}: ${top.args.slice(0, 2).map(quoted).join(' ')})`;
+  }
+  setInterval(() => { if (!paused) loadSlow(); }, CONFIG.slowlogEvery * 1000);
+  setInterval(() => { if (tab() === 'slow' && slowLoaded) for (const td of $('slow-pane').querySelectorAll('td.when')) { const e = slow.find(x => x.id === +td.parentElement.dataset.id); if (e) td.textContent = ago(e.ts); } }, 5000);
+  if (store.get('tab') === 'slow') setTab('slow');
+
+  // ---- go ---------------------------------------------------------------------------------------
+  loadSlow();
+  poll();
+  await scanKeys();
+  treeEl.focus();
+  if (rows.length) { const last = store.get('key'), li = last ? rows.findIndex(r => !r.f && r.key === last) : -1; const first = li >= 0 ? li : rows.findIndex(r => !r.f); if (first >= 0) moveTo(first); }
+})();
+</script>
+</body></html>

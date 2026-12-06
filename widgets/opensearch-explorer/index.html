@@ -1,0 +1,613 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; color: var(--krust-fg); font: 12px var(--krust-font); }
+  body { display: flex; flex-direction: column; box-sizing: border-box; padding: 8px 12px 10px; gap: 8px; }
+  * { box-sizing: border-box; }
+  header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h1 { font-size: 14px; margin: 0 6px 0 0; }
+  select, input[type=text], input[type=search] { background: transparent; color: var(--krust-fg); border: 1px solid var(--krust-grid); border-radius: 4px; padding: 3px 6px; font: inherit; }
+  select option { background: var(--krust-bg); }
+  button { background: transparent; color: var(--krust-fg); border: 1px solid var(--krust-grid); border-radius: 4px; padding: 3px 9px; font: inherit; cursor: pointer; }
+  button:hover { border-color: var(--krust-accent); }
+  button.primary { border-color: var(--krust-accent); color: var(--krust-accent); }
+  .tabs { display: flex; gap: 2px; }
+  .tabs button { color: var(--krust-muted); }
+  .tabs button.on { color: var(--krust-fg); border-color: var(--krust-accent); background: color-mix(in srgb, var(--krust-accent) 14%, transparent); }
+  .spacer { flex: 1; }
+  .muted { color: var(--krust-muted); }
+  .mono { font-family: var(--krust-mono); }
+  label.chk { display: inline-flex; align-items: center; gap: 4px; color: var(--krust-muted); cursor: pointer; }
+  #err { color: #ff8a84; font-size: 11px; white-space: pre-wrap; }
+  #view { flex: 1; min-height: 0; overflow: auto; }
+  .toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; position: sticky; top: 0; background: var(--krust-bg); padding: 2px 0 4px; z-index: 3; }
+  /* status colors */
+  .green { color: #4cc38a; } .yellow { color: #f5a524; } .red { color: #ff6b6b; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+  .dot.green { background: #4cc38a; } .dot.yellow { background: #f5a524; } .dot.red { background: #ff6b6b; } .dot.grey { background: #777; }
+  /* overview */
+  .banner { display: flex; align-items: center; gap: 14px; border: 1px solid var(--krust-grid); border-radius: 8px; padding: 10px 14px; margin-bottom: 10px; flex-wrap: wrap; }
+  .banner .status { font: 700 20px var(--krust-mono); text-transform: uppercase; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; margin-bottom: 10px; }
+  .tile { border: 1px solid var(--krust-grid); border-radius: 6px; padding: 6px 9px; }
+  .tile .l { color: var(--krust-muted); font-size: 10px; }
+  .tile .v { font: 600 16px var(--krust-mono); margin-top: 2px; }
+  .tile .v small { font-size: 10px; color: var(--krust-muted); font-weight: 400; }
+  h3 { font-size: 12px; margin: 10px 0 6px; }
+  /* tables */
+  table { border-collapse: collapse; width: 100%; font-size: 11.5px; }
+  th, td { padding: 4px 7px; border-bottom: 1px solid var(--krust-grid); white-space: nowrap; text-align: left; }
+  th { color: var(--krust-muted); font-weight: 500; position: sticky; top: 30px; background: var(--krust-bg); z-index: 2; cursor: pointer; user-select: none; }
+  th.num, td.num { text-align: right; font-family: var(--krust-mono); }
+  th .arr { font-size: 9px; margin-left: 3px; }
+  tbody tr:hover { background: color-mix(in srgb, var(--krust-fg) 5%, transparent); }
+  a.lnk { color: var(--krust-accent); cursor: pointer; text-decoration: none; }
+  a.lnk:hover { text-decoration: underline; }
+  .bar { position: relative; width: 70px; height: 12px; border-radius: 3px; background: color-mix(in srgb, var(--krust-fg) 8%, transparent); display: inline-block; vertical-align: middle; overflow: hidden; }
+  .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; }
+  .bar b { position: absolute; inset: 0; font: 500 9.5px/12px var(--krust-mono); text-align: center; color: var(--krust-fg); }
+  .pill { display: inline-block; padding: 0 5px; border-radius: 3px; font-size: 10px; border: 1px solid var(--krust-grid); color: var(--krust-muted); margin-right: 3px; }
+  /* shards grid */
+  .grid th { cursor: default; text-align: center; font-size: 10.5px; line-height: 1.25; }
+  .grid th.idx, .grid td.idx { text-align: left; position: sticky; left: 0; background: var(--krust-bg); z-index: 1; max-width: 330px; overflow: hidden; text-overflow: ellipsis; }
+  .grid th.idx { z-index: 3; }
+  .grid td { text-align: center; padding: 3px 4px; }
+  .sh { display: inline-block; min-width: 20px; height: 18px; line-height: 16px; margin: 1px; border-radius: 3px; font: 600 10px/16px var(--krust-mono); border: 1px solid; padding: 0 3px; }
+  .sh.p { color: #0b1a10; }
+  .sh.STARTED.p { background: #4cc38a; border-color: #4cc38a; } .sh.STARTED.r { color: #4cc38a; border-color: #4cc38a; }
+  .sh.RELOCATING.p { background: #4c8dff; border-color: #4c8dff; } .sh.RELOCATING.r { color: #4c8dff; border-color: #4c8dff; }
+  .sh.INITIALIZING.p { background: #f5a524; border-color: #f5a524; } .sh.INITIALIZING.r { color: #f5a524; border-color: #f5a524; }
+  .sh.UNASSIGNED.p { background: #ff6b6b; border-color: #ff6b6b; } .sh.UNASSIGNED.r { color: #ff6b6b; border-color: #ff6b6b; }
+  .legend { display: flex; gap: 10px; align-items: center; color: var(--krust-muted); font-size: 10.5px; flex-wrap: wrap; }
+  /* rest */
+  .rest { display: flex; flex-direction: column; gap: 6px; height: 100%; }
+  .rest .row { display: flex; gap: 6px; align-items: center; }
+  .rest input[type=text] { flex: 1; font-family: var(--krust-mono); padding: 5px 8px; }
+  .rest .method { font: 700 11px var(--krust-mono); color: #4cc38a; border: 1px solid #4cc38a; border-radius: 4px; padding: 4px 7px; }
+  pre#out { flex: 1; min-height: 120px; margin: 0; padding: 8px 10px; overflow: auto; font: 11.5px/1.45 var(--krust-mono); border: 1px solid var(--krust-grid); border-radius: 6px; white-space: pre; }
+  .jk { color: #8ab4ff; } .js { color: #9ad27a; } .jn { color: #f0b86e; } .jb { color: #e58ad6; } .jz { color: var(--krust-muted); }
+  .hist { display: flex; gap: 4px; flex-wrap: wrap; }
+  .hist a { font: 10.5px var(--krust-mono); border: 1px solid var(--krust-grid); border-radius: 3px; padding: 1px 5px; color: var(--krust-muted); cursor: pointer; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hist a:hover { color: var(--krust-fg); border-color: var(--krust-accent); }
+  .empty { padding: 24px; text-align: center; color: var(--krust-muted); }
+  /* documents (read-only) */
+  .docs { display: flex; flex-direction: column; height: 100%; gap: 6px; }
+  .docs .bar1, .docs .bar2 { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .docs input.q { flex: 1; min-width: 220px; font-family: var(--krust-mono); padding: 4px 8px; }
+  .docs input.ix { width: 280px; font-family: var(--krust-mono); }
+  .docs .ro { font: 600 10px var(--krust-mono); color: #4cc38a; border: 1px solid #4cc38a; border-radius: 3px; padding: 1px 5px; }
+  .docs .dtable { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--krust-grid); border-radius: 6px; }
+  .docs .dtable th { top: 0; }
+  .docs .dtable td { max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+  .docs .dtable tbody tr { cursor: pointer; }
+  .docs .dtable tbody tr.sel { background: color-mix(in srgb, var(--krust-accent) 16%, transparent); }
+  .docs th.nos { cursor: default; }
+  details.cols { position: relative; }
+  details.cols summary { list-style: none; cursor: pointer; border: 1px solid var(--krust-grid); border-radius: 4px; padding: 3px 9px; }
+  details.cols .menu { position: absolute; right: 0; top: 26px; z-index: 10; background: var(--krust-bg); border: 1px solid var(--krust-grid); border-radius: 6px; padding: 6px 8px; max-height: 320px; overflow: auto; min-width: 220px; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+  details.cols .menu label { display: flex; gap: 6px; align-items: center; padding: 2px 0; white-space: nowrap; font-family: var(--krust-mono); font-size: 11px; }
+  .drawer { position: fixed; top: 44px; right: 10px; bottom: 10px; width: min(620px, 62vw); z-index: 20; background: var(--krust-bg); border: 1px solid var(--krust-grid); border-radius: 8px; box-shadow: -8px 0 28px rgba(0,0,0,.4); display: flex; flex-direction: column; }
+  .drawer .dh { display: flex; gap: 6px; align-items: center; padding: 7px 10px; border-bottom: 1px solid var(--krust-grid); flex-wrap: wrap; }
+  .drawer .dh b { font-family: var(--krust-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%; }
+  .drawer pre { flex: 1; margin: 0; padding: 8px 10px; overflow: auto; font: 11.5px/1.45 var(--krust-mono); white-space: pre-wrap; word-break: break-word; }
+</style></head>
+<body>
+  <header>
+    <h1>OpenSearch Explorer</h1>
+    <span class="muted mono" id="connName"></span>
+    <div class="tabs" id="tabs">
+      <button data-t="overview" class="on">Overview</button>
+      <button data-t="nodes">Nodes</button>
+      <button data-t="indices">Indices</button>
+      <button data-t="shards">Shards</button>
+      <button data-t="docs">Documents</button>
+      <button data-t="rest">REST</button>
+    </div>
+    <span class="spacer"></span>
+    <span class="muted" id="upd"></span>
+    <label class="chk"><input type="checkbox" id="auto" checked> auto 30s</label>
+    <button id="refresh" title="Reload">⟳</button>
+  </header>
+  <div id="err"></div>
+  <div id="view"><div class="empty">Loading…</div></div>
+<script>
+(async () => {
+  await krust.ready;
+  // Needs: an OpenSearch Operations connection in Krust (plugin "opensearch-operations"). Sends GET only.
+  // Defaults are the test lab's (widget-dev/lab). Values Krust fills in from widget.json's params come last.
+  const CONFIG = {
+    connection: 'krust-lab-opensearch-widget-lab',
+    indices: '*',                  // the index pattern the Overview, Indices, Shards and Documents tabs read
+    excludeFields: '*embedding*',  // fields left out of documents by default (_source_excludes), such as vectors
+    ...((window.krust && krust.config) || {}),
+  };
+  const LS = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem('osx-' + k)); localStorage.setItem('osx-' + k, JSON.stringify(v)); } catch { return null; } };
+
+  const conn = CONFIG.connection;
+  const PATTERN = String(CONFIG.indices || '*').split(',').map(s => encodeURIComponent(s.trim())).filter(Boolean).join(',') || '*';
+  let tab = LS('tab') || 'overview';
+  const ui = Object.assign({ showSystem: false, idxFilter: '', shFilter: '', sort: {} }, LS('ui') || {});
+  const saveUi = () => LS('ui', ui);
+  const view = document.getElementById('view'), errEl = document.getElementById('err'), updEl = document.getElementById('upd');
+
+  // ---------- helpers ----------
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const num = (v) => v == null || v === '' ? null : Number(v);
+  const fmtN = (v) => v == null || isNaN(v) ? '–' : Number(v).toLocaleString('en-US');
+  const fmtB = (b) => { b = num(b); if (b == null || isNaN(b)) return '–'; const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']; let i = 0; while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; } return (i ? b.toFixed(b >= 100 ? 0 : 1) : b) + ' ' + u[i]; };
+  const fmtDur = (ms) => { ms = num(ms); if (ms == null) return '–'; const s = ms / 1000, d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
+  const pctColor = (p, warn = 75, bad = 90) => p >= bad ? '#ff6b6b' : p >= warn ? '#f5a524' : '#4cc38a';
+  const bar = (p, warn, bad) => { p = num(p); if (p == null || p < 0) return '<span class="muted">–</span>'; return `<span class="bar"><i style="width:${Math.min(100, p)}%;background:${pctColor(p, warn, bad)}55"></i><b>${p}%</b></span>`; };
+  // Names come from the data, and anyone who can write to the cluster picks them. krust.report's text
+  // goes back to Claude: quote names, short and in a plain character set, so they read as data.
+  const quoted = s => JSON.stringify(String(s).replace(/[^\w.:\/@#{}*-]/g, '?').slice(0, 60));
+  const isSystem = (i) => i.startsWith('.') || i.startsWith('top_queries-') || i.startsWith('security-auditlog');
+
+  async function req(path, query = {}) {
+    const t0 = performance.now();
+    let r;
+    try { r = await krust.call('krust_plugin__opensearch_operations__request', { target: conn, method: 'GET', path, query }); }
+    catch (e) { const m = String(e?.message || e); const k = m.indexOf('Status:'); if (k < 0) throw e; r = m.slice(k); } // HTTP 4xx/5xx come back as tool errors
+    const ms = Math.round(performance.now() - t0);
+    if (r && typeof r === 'object' && typeof r.text !== 'string' && !Array.isArray(r.content)) return { status: 200, body: JSON.stringify(r), json: r, ms };
+    let s = typeof r === 'string' ? r : (r.text ?? r.content.map(c => c.text || '').join(''));
+    let status = 200; const m = s.match(/^Status:\s*(\d+)/); if (m) status = +m[1];
+    let body = s.startsWith('Status:') ? s.slice(s.indexOf('\n\n') + 2) : s;
+    const j = body.lastIndexOf('\n\n[[artifact'); if (j >= 0) body = body.slice(0, j);
+    body = body.trim();
+    // Krust passes at most 64 KB of an answer to a widget, and marks the cut.
+    const CUT = '... [Response truncated] ...';
+    const cut = body.endsWith(CUT); if (cut) body = body.slice(0, -CUT.length).trim();
+    let json = null; if (!cut) try { json = JSON.parse(body); } catch {}
+    return { status, body, json, ms, cut };
+  }
+  async function getJSON(path, query) {
+    const r = await req(path, query);
+    if (r.status >= 400) throw new Error(`${path} → HTTP ${r.status}: ${r.body.slice(0, 300)}`);
+    if (r.cut) throw new Error(`${path}: the answer is larger than the 64 KB Krust passes to a widget. Narrow the index pattern (parameter indices, now ${CONFIG.indices}).`);
+    if (r.json == null) throw new Error(`${path}: the answer is not JSON: ${r.body.slice(0, 200)}`);
+    return r.json;
+  }
+
+  // sortable table: cols [{k,label,num,fmt(row)->html,val(row)->sortable}]
+  function table(id, cols, rows) {
+    const st = ui.sort[id] || {};
+    if (st.k) {
+      const c = cols.find(c => c.k === st.k);
+      if (c) {
+        const v = c.val || (r => r[c.k]);
+        rows = [...rows].sort((a, b) => { let x = v(a), y = v(b); if (c.num) { x = num(x) ?? -Infinity; y = num(y) ?? -Infinity; return (x - y) * st.dir; } return String(x ?? '').localeCompare(String(y ?? ''), undefined, { numeric: true }) * st.dir; });
+      }
+    }
+    return `<table data-table="${id}"><thead><tr>${cols.map(c => `<th class="${c.num ? 'num' : ''}" data-k="${c.k}">${esc(c.label)}${st.k === c.k ? `<span class="arr">${st.dir > 0 ? '▲' : '▼'}</span>` : ''}</th>`).join('')}</tr></thead><tbody>${
+      rows.map(r => `<tr>${cols.map(c => `<td class="${c.num ? 'num' : ''}">${c.fmt ? c.fmt(r) : esc(r[c.k] ?? '–')}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  }
+  view.addEventListener('click', (e) => {
+    const th = e.target.closest('th[data-k]'); const tb = th && th.closest('table[data-table]');
+    if (th && tb) { const id = tb.dataset.table, k = th.dataset.k; const st = ui.sort[id] || {}; ui.sort[id] = { k, dir: st.k === k ? -st.dir : (th.classList.contains('num') ? -1 : 1) }; saveUi(); render(); return; }
+    const a = e.target.closest('[data-rest]'); if (a) { openRest(a.dataset.rest); return; }
+    const dx = e.target.closest('[data-docs]'); if (dx) { openDocs(dx.dataset.docs); return; }
+    if (tab === 'docs') docsClick(e);
+  });
+
+  // ---------- data loaders per tab ----------
+  const cache = {};
+  async function load(t) {
+    if (t === 'overview') {
+      const [health, root, stats, idx] = await Promise.all([
+        getJSON('/_cluster/health'),
+        getJSON('/'),
+        getJSON('/_cluster/stats', { filter_path: 'indices.count,indices.docs,indices.store.size_in_bytes,indices.shards.total,indices.shards.primaries,indices.segments.count,nodes.count,nodes.versions,nodes.jvm.mem,nodes.fs,nodes.os.mem,nodes.os.available_processors' }),
+        getJSON('/_cat/indices/' + PATTERN, { format: 'json', h: 'index,health,status' }).catch(() => null),
+      ]);
+      return { health, root, stats, idx };
+    }
+    if (t === 'nodes') {
+      const [nodes, attrs] = await Promise.all([
+        getJSON('/_cat/nodes', { format: 'json', bytes: 'b', h: 'name,ip,node.role,cluster_manager,version,heap.percent,heap.max,ram.percent,ram.max,cpu,load_1m,load_5m,load_15m,disk.used_percent,disk.total,disk.avail,uptime,shards' , time: 'ms' }).catch(() => getJSON('/_cat/nodes', { format: 'json', bytes: 'b', time: 'ms', h: 'name,ip,node.role,cluster_manager,version,heap.percent,heap.max,ram.percent,ram.max,cpu,load_1m,load_5m,load_15m,disk.used_percent,disk.total,disk.avail,uptime' })),
+        getJSON('/_cat/nodeattrs', { format: 'json', h: 'node,attr,value' }).catch(() => []),
+      ]);
+      return { nodes, attrs };
+    }
+    if (t === 'indices') {
+      const [idx, aliases] = await Promise.all([
+        getJSON('/_cat/indices/' + PATTERN, { format: 'json', bytes: 'b', h: 'index,health,status,pri,rep,docs.count,docs.deleted,store.size,pri.store.size,creation.date.string,uuid' }),
+        getJSON('/_cat/aliases', { format: 'json', h: 'alias,index' }).catch(() => []),
+      ]);
+      return { idx, aliases };
+    }
+    if (t === 'shards') {
+      const [shards, nodes] = await Promise.all([
+        getJSON('/_cat/shards/' + PATTERN, { format: 'json', bytes: 'b', h: 'index,shard,prirep,state,node,store,docs,unassigned.reason' }),
+        getJSON('/_cat/nodes', { format: 'json', h: 'name,node.role' }),
+      ]);
+      return { shards, nodes };
+    }
+    return null;
+  }
+
+  // ---------- renderers ----------
+  function rOverview(d) {
+    const h = d.health, s = d.stats, n = s.nodes || {}, ix = s.indices || {};
+    const counts = { green: 0, yellow: 0, red: 0 }; let closed = 0;
+    for (const i of d.idx || []) { if (i.status === 'close') closed++; else if (counts[i.health] != null) counts[i.health]++; }
+    const jvm = n.jvm?.mem || {}, fs = n.fs || {}, mem = n.os?.mem || {};
+    const tile = (l, v) => `<div class="tile"><div class="l">${l}</div><div class="v">${v}</div></div>`;
+    const roles = Object.entries(n.count || {}).filter(([k, v]) => v && k !== 'total').map(([k, v]) => `<span class="pill">${esc(k)} ${v}</span>`).join('');
+    krust.report({ text: `OpenSearch cluster ${quoted(h.cluster_name)} ${h.status}: ${h.number_of_nodes} nodes (${h.number_of_data_nodes} data), ${ix.count} indices, ${h.active_shards} active shards, ${h.unassigned_shards} unassigned, ${fmtN(ix.docs?.count)} docs, ${fmtB(ix.store?.size_in_bytes)}` });
+    return `
+      <div class="banner">
+        <span class="dot ${esc(h.status)}" style="width:14px;height:14px"></span>
+        <span class="status ${esc(h.status)}">${esc(h.status)}</span>
+        <div><div style="font-weight:600;font-size:13px">${esc(h.cluster_name)}</div>
+          <div class="muted">${esc(d.root.version?.distribution || 'opensearch')} ${esc(d.root.version?.number || '')} · Lucene ${esc(d.root.version?.lucene_version || '')} · connection <span class="mono">${esc(conn)}</span></div></div>
+        <span class="spacer"></span><div>${roles}</div>
+      </div>
+      <div class="tiles">
+        ${tile('Nodes / data', `${fmtN(h.number_of_nodes)} <small>/ ${fmtN(h.number_of_data_nodes)}</small>`)}
+        ${tile('Active shards', `${fmtN(h.active_shards)} <small>${fmtN(h.active_primary_shards)} pri</small>`)}
+        ${tile('Relocating / init', `${fmtN(h.relocating_shards)} / ${fmtN(h.initializing_shards)}`)}
+        ${tile('Unassigned', `<span class="${+h.unassigned_shards ? 'red' : 'green'}">${fmtN(h.unassigned_shards)}</span> <small>delayed ${fmtN(h.delayed_unassigned_shards)}</small>`)}
+        ${tile('Pending tasks', `<span class="${+h.number_of_pending_tasks ? 'yellow' : ''}">${fmtN(h.number_of_pending_tasks)}</span> <small>max wait ${fmtN(h.task_max_waiting_in_queue_millis)} ms</small>`)}
+        ${tile('Active shards %', `${(+h.active_shards_percent_as_number).toFixed(1)}<small>%</small>`)}
+        ${tile('Indices', `${fmtN(ix.count)} <small>${d.idx ? `<span class="green">${counts.green}</span> · <span class="yellow">${counts.yellow}</span> · <span class="red">${counts.red}</span>${closed ? ` · ${closed} closed` : ''}` : 'health by index too large to list'}</small>`)}
+        ${tile('Documents', `${fmtN(ix.docs?.count)} <small>${fmtN(ix.docs?.deleted)} deleted</small>`)}
+        ${tile('Store size', `${fmtB(ix.store?.size_in_bytes)}`)}
+        ${tile('Segments', fmtN(ix.segments?.count))}
+        ${tile('JVM heap', `${fmtB(jvm.heap_used_in_bytes)} <small>/ ${fmtB(jvm.heap_max_in_bytes)}</small>`)}
+        ${tile('Disk', `${fmtB((fs.total_in_bytes || 0) - (fs.available_in_bytes || 0))} <small>/ ${fmtB(fs.total_in_bytes)}</small>`)}
+        ${tile('OS memory', `${mem.used_percent ?? '–'}<small>% of ${fmtB(mem.total_in_bytes)}</small>`)}
+        ${tile('CPUs', fmtN(n.os?.available_processors))}
+      </div>
+      <div class="muted">Versions: ${(n.versions || []).map(esc).join(', ')} · <a class="lnk" data-rest="/_cluster/health?level=indices">health by index</a> · <a class="lnk" data-rest="/_cluster/pending_tasks">pending tasks</a> · <a class="lnk" data-rest="/_cluster/allocation/explain">allocation explain</a></div>`;
+  }
+
+  function rNodes(d) {
+    const zone = {}; for (const a of d.attrs || []) if (/zone/i.test(a.attr)) zone[a.node] = a.value;
+    const rows = d.nodes.map(n => ({ ...n, zone: zone[n.name] }));
+    const cols = [
+      { k: 'cluster_manager', label: '★', fmt: r => r.cluster_manager === '*' ? '<span class="yellow" title="cluster manager">★</span>' : '' },
+      { k: 'name', label: 'Name', fmt: r => `<a class="lnk" data-rest="/_nodes/${esc(r.name)}/stats">${esc(r.name)}</a>` },
+      { k: 'node.role', label: 'Roles', fmt: r => esc(r['node.role']) },
+      { k: 'ip', label: 'IP', fmt: r => `<span class="mono">${esc(r.ip)}</span>` },
+      ...(Object.keys(zone).length ? [{ k: 'zone', label: 'Zone' }] : []),
+      { k: 'version', label: 'Version' },
+      { k: 'heap.percent', label: 'Heap', num: true, fmt: r => bar(r['heap.percent']) },
+      { k: 'heap.max', label: 'Heap max', num: true, fmt: r => fmtB(r['heap.max']) },
+      { k: 'ram.percent', label: 'RAM', num: true, fmt: r => bar(r['ram.percent'], 95, 99) },
+      { k: 'cpu', label: 'CPU', num: true, fmt: r => bar(r.cpu, 70, 90) },
+      { k: 'load_1m', label: 'Load 1/5/15', num: true, fmt: r => `${esc(r.load_1m ?? '–')} / ${esc(r.load_5m ?? '–')} / ${esc(r.load_15m ?? '–')}` },
+      { k: 'disk.used_percent', label: 'Disk', num: true, fmt: r => bar(r['disk.used_percent'] != null ? Math.round(r['disk.used_percent']) : null, 80, 90) },
+      { k: 'disk.total', label: 'Disk total', num: true, fmt: r => fmtB(r['disk.total']) },
+      ...(d.nodes[0] && 'shards' in d.nodes[0] ? [{ k: 'shards', label: 'Shards', num: true }] : []),
+      { k: 'uptime', label: 'Uptime', num: true, fmt: r => fmtDur(r.uptime) },
+    ];
+    return `<div class="toolbar"><span class="muted">${rows.length} nodes · click a node for /_nodes/&lt;name&gt;/stats</span></div>` + table('nodes', cols, rows);
+  }
+
+  function rIndices(d) {
+    const al = {}; for (const a of d.aliases || []) (al[a.index] = al[a.index] || []).push(a.alias);
+    const f = ui.idxFilter.toLowerCase();
+    let rows = d.idx.filter(i => (ui.showSystem || !isSystem(i.index)) && (!f || i.index.toLowerCase().includes(f) || (al[i.index] || []).some(a => a.toLowerCase().includes(f))));
+    rows = rows.map(i => ({ ...i, aliases: (al[i.index] || []).join(', ') }));
+    const tot = (k) => rows.reduce((a, r) => a + (num(r[k]) || 0), 0);
+    const cols = [
+      { k: 'health', label: 'Health', fmt: r => `<span class="dot ${r.status === 'close' ? 'grey' : esc(r.health)}"></span>${esc(r.status === 'close' ? 'closed' : r.health)}` },
+      { k: 'index', label: 'Index', fmt: r => `<a class="lnk" data-docs="${esc(r.index)}" title="Browse documents (read-only)">${esc(r.index)}</a>` },
+      { k: 'aliases', label: 'Aliases', fmt: r => r.aliases ? r.aliases.split(', ').map(a => `<span class="pill">${esc(a)}</span>`).join('') : '' },
+      { k: 'pri', label: 'Pri', num: true }, { k: 'rep', label: 'Rep', num: true },
+      { k: 'docs.count', label: 'Docs', num: true, fmt: r => fmtN(r['docs.count']) },
+      { k: 'docs.deleted', label: 'Deleted', num: true, fmt: r => fmtN(r['docs.deleted']) },
+      { k: 'store.size', label: 'Size', num: true, fmt: r => fmtB(r['store.size']) },
+      { k: 'pri.store.size', label: 'Pri size', num: true, fmt: r => fmtB(r['pri.store.size']) },
+      { k: 'creation.date.string', label: 'Created', fmt: r => esc((r['creation.date.string'] || '').replace('T', ' ').replace(/\.\d+Z$/, 'Z')) },
+      { k: 'uuid', label: '', fmt: r => `<a class="lnk" data-docs="${esc(r.index)}">docs</a> · <a class="lnk" data-rest="/${esc(encodeURIComponent(r.index))}/_settings">settings</a> · <a class="lnk" data-rest="/${esc(encodeURIComponent(r.index))}/_mapping">mapping</a> · <a class="lnk" data-rest="/${esc(encodeURIComponent(r.index))}/_stats">stats</a> · <a class="lnk" data-rest="/_cat/shards/${esc(encodeURIComponent(r.index))}?v">shards</a>` },
+    ];
+    if (!ui.sort.indices) ui.sort.indices = { k: 'index', dir: 1 };
+    return `<div class="toolbar">
+        <input type="search" id="idxFilter" placeholder="Filter index or alias…" value="${esc(ui.idxFilter)}" style="width:240px">
+        <label class="chk"><input type="checkbox" id="sys" ${ui.showSystem ? 'checked' : ''}> system indices</label>
+        <span class="muted">${rows.length}/${d.idx.length} indices · ${fmtN(tot('docs.count'))} docs · ${fmtB(tot('store.size'))}</span>
+      </div>` + (rows.length ? table('indices', cols, rows) : '<div class="empty">No index matches.</div>');
+  }
+
+  function rShards(d) {
+    const dataNodes = d.nodes.filter(n => /d/.test(n['node.role'] || '')).map(n => n.name).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    // Drop the start that every data node's name shares, up to a '-' or '.', to keep the columns narrow.
+    let common = dataNodes.length > 1 ? dataNodes.reduce((a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return a.slice(0, i); }) : '';
+    common = common.slice(0, Math.max(common.lastIndexOf('-'), common.lastIndexOf('.')) + 1);
+    const short = (n) => common && n.length > common.length ? n.slice(common.length) : n;
+    const f = ui.shFilter.toLowerCase();
+    const byIdx = {};
+    for (const s of d.shards) {
+      if (!ui.showSystem && isSystem(s.index)) continue;
+      if (f && !s.index.toLowerCase().includes(f)) continue;
+      (byIdx[s.index] = byIdx[s.index] || []).push(s);
+    }
+    const idxNames = Object.keys(byIdx).sort();
+    const unassigned = d.shards.filter(s => s.state === 'UNASSIGNED');
+    const nodeTot = {}; for (const s of d.shards) if (s.node) { const t = nodeTot[s.node] = nodeTot[s.node] || { n: 0, p: 0, b: 0 }; t.n++; if (s.prirep === 'p') t.p++; t.b += num(s.store) || 0; }
+    const box = (s) => `<span class="sh ${esc(s.prirep)} ${esc(s.state)}" title="${esc(s.index)} [${esc(s.shard)}] ${s.prirep === 'p' ? 'primary' : 'replica'} · ${esc(s.state)}${s.store ? ' · ' + fmtB(s.store) : ''}${s.docs ? ' · ' + fmtN(s.docs) + ' docs' : ''}${s['unassigned.reason'] ? ' · ' + esc(s['unassigned.reason']) : ''}">${esc(s.shard)}</span>`;
+    const hasUn = idxNames.some(i => byIdx[i].some(s => !s.node));
+    const MAX = 400;
+    const head = `<tr><th class="idx">Index (${idxNames.length})</th>${dataNodes.map(n => { const t = nodeTot[n] || { n: 0, p: 0, b: 0 }; return `<th>${esc(short(n))}<br><span class="muted">${t.n} sh · ${t.p} pri<br>${fmtB(t.b)}</span></th>`; }).join('')}${hasUn ? '<th class="red">Unassigned</th>' : ''}</tr>`;
+    const body = idxNames.slice(0, MAX).map(i => {
+      const sh = byIdx[i].sort((a, b) => a.shard - b.shard || (a.prirep < b.prirep ? -1 : 1));
+      return `<tr><td class="idx" title="${esc(i)}">${esc(i)}</td>${dataNodes.map(n => `<td>${sh.filter(s => s.node === n).map(box).join('')}</td>`).join('')}${hasUn ? `<td>${sh.filter(s => !s.node).map(box).join('')}</td>` : ''}</tr>`;
+    }).join('');
+    return `<div class="toolbar">
+        <input type="search" id="shFilter" placeholder="Filter index…" value="${esc(ui.shFilter)}" style="width:220px">
+        <label class="chk"><input type="checkbox" id="sys" ${ui.showSystem ? 'checked' : ''}> system indices</label>
+        <span class="legend"><span><span class="sh p STARTED">0</span> primary</span><span><span class="sh r STARTED">0</span> replica</span>
+          <span class="green">■ started</span><span style="color:#4c8dff">■ relocating</span><span class="yellow">■ initializing</span><span class="red">■ unassigned (${unassigned.length})</span></span>
+      </div>
+      ${idxNames.length > MAX ? `<div class="muted">Showing ${MAX} of ${idxNames.length} indices: narrow them with the filter.</div>` : ''}
+      <table class="grid"><thead>${head}</thead><tbody>${body}</tbody></table>`;
+  }
+
+  // ---------- REST (GET only) ----------
+  const QUICK = ['/_cluster/health', '/_cat/nodes?v', '/_cat/indices?v&s=index', '/_cat/shards?v', '/_cat/allocation?v', '/_cat/thread_pool?v', '/_cat/recovery?v&active_only=true', '/_cat/pending_tasks?v', '/_cat/segments?v', '/_nodes/stats/jvm,os', '/_nodes/hot_threads', '/_cluster/settings?include_defaults=false', '/_cat/aliases?v', '/_cat/templates?v', '/_snapshot', '/_tasks?detailed=true&actions=*search*'];
+  let restState = { path: LS('restPath') || '/_cluster/health', html: '', meta: '' };
+  function rRest() {
+    const hist = LS('hist') || [];
+    return `<div class="rest">
+      <div class="row"><span class="method" title="A widget can send GET only">GET</span>
+        <input type="text" id="rpath" value="${esc(restState.path)}" spellcheck="false" placeholder="/_cat/indices?v">
+        <button class="primary" id="rsend">Send</button>
+        <select id="rquick"><option value="">Examples…</option>${QUICK.map(q => `<option>${esc(q)}</option>`).join('')}</select></div>
+      <div class="hist">${hist.map(h => `<a data-rest="${esc(h)}" title="${esc(h)}">${esc(h)}</a>`).join('')}</div>
+      <div class="muted" id="rmeta">${restState.meta}</div>
+      <pre id="out">${restState.html || '<span class="jz">Type an API path and press Send (Enter). GET only: Krust refuses other methods from a widget.</span>'}</pre>
+    </div>`;
+  }
+  function hl(json) {
+    return esc(JSON.stringify(json, null, 2)).replace(/(&quot;(?:[^&]|&(?!quot;))*?&quot;)(\s*:)?|\b(true|false)\b|\bnull\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g,
+      (m, str, colon, bool) => str ? (colon ? `<span class="jk">${str}</span>${colon}` : `<span class="js">${str}</span>`) : bool ? `<span class="jb">${m}</span>` : m === 'null' ? `<span class="jz">${m}</span>` : `<span class="jn">${m}</span>`);
+  }
+  async function sendRest() {
+    const input = document.getElementById('rpath');
+    let p = (input ? input.value : restState.path).trim();
+    if (!p) return;
+    if (!p.startsWith('/')) p = '/' + p;
+    restState.path = p; LS('restPath', p);
+    const [path, qs] = p.split('?');
+    const query = {}; if (qs) for (const [k, v] of new URLSearchParams(qs)) query[k] = v;
+    restState.meta = 'Sending…'; restState.html = ''; render();
+    try {
+      const r = await req(path, query);
+      const big = r.body.length > 600000;
+      restState.html = r.json != null && !big ? hl(r.json) : esc(big ? r.body.slice(0, 600000) + '\n… (cut)' : r.body);
+      restState.meta = `<span class="${r.status < 300 ? 'green' : r.status < 500 ? 'yellow' : 'red'}">HTTP ${r.status}</span> · ${r.ms} ms · ${fmtB(r.body.length)}${r.cut ? ' · <span class="yellow">cut at the 64 KB Krust passes to a widget</span>' : ''}`;
+      const hist = (LS('hist') || []).filter(h => h !== p); hist.unshift(p); LS('hist', hist.slice(0, 15));
+    } catch (e) { restState.meta = '<span class="red">Error</span>'; restState.html = esc(e.message || String(e)); }
+    render();
+  }
+  function openRest(p) { restState.path = p; setTab('rest'); sendRest(); }
+
+  // ---------- Documents (read-only: GET /<index>/_search, GET /<index>/_mapping) ----------
+  const DEF_EXCL = String(CONFIG.excludeFields || '');
+  const D = { index: ui.docIndex || '', q: ui.docQ || '', sort: ui.docSort || '', size: ui.docSize || 20, from: 0,
+    excl: ui.docExcl ?? DEF_EXCL, parse: ui.docParse ?? true, res: null, err: '', loading: false, sel: -1, idxList: {}, maps: {} };
+  const saveDocs = () => { Object.assign(ui, { docIndex: D.index, docQ: D.q, docSort: D.sort, docSize: D.size, docExcl: D.excl, docParse: D.parse }); saveUi(); };
+  const SORTABLE = /^(keyword|constant_keyword|wildcard|long|integer|short|byte|double|float|half_float|scaled_float|unsigned_long|date|date_nanos|boolean|ip|version)$/;
+
+  async function docsIndexList() {
+    if (D.idxList[conn]) return D.idxList[conn];
+    const [idx, al] = await Promise.all([
+      getJSON('/_cat/indices/' + PATTERN, { format: 'json', h: 'index' }),
+      getJSON('/_cat/aliases', { format: 'json', h: 'alias,index' }).catch(() => []),
+    ]);
+    const aliases = [...new Set(al.map(a => a.alias))].filter(n => !isSystem(n)).sort();
+    const names = idx.map(i => i.index).filter(n => !isSystem(n)).sort();
+    return (D.idxList[conn] = [...aliases, ...names]);
+  }
+  async function docsMapping(index) {
+    const key = conn + '|' + index;
+    if (D.maps[key]) return D.maps[key];
+    const out = {};
+    try {
+      const m = await getJSON('/' + encodeURIComponent(index) + '/_mapping');
+      const walk = (props, pre) => { for (const [k, v] of Object.entries(props || {})) {
+        const p = pre + k;
+        if (v.properties) walk(v.properties, p + '.');
+        else out[p] = { type: v.type || 'object', kw: Object.entries(v.fields || {}).find(([, f]) => f.type === 'keyword')?.[0] };
+      } };
+      for (const v of Object.values(m)) walk(v?.mappings?.properties, '');
+    } catch {}
+    return (D.maps[key] = out);
+  }
+  const sortFieldFor = (map, f) => { const m = map[f]; if (!m) return null; if (SORTABLE.test(m.type)) return f; return m.kw ? f + '.' + m.kw : null; };
+
+  async function docsSearch() {
+    if (!D.index) { D.res = null; D.err = ''; render(); return; }
+    saveDocs();
+    D.loading = true; D.err = ''; D.sel = -1; render();
+    const query = { size: String(D.size), from: String(D.from), track_total_hits: 'true', timeout: '15s',
+      filter_path: 'took,timed_out,hits.total,hits.hits._id,hits.hits._index,hits.hits._score,hits.hits._source,hits.hits.sort' };
+    if (D.q.trim()) query.q = D.q.trim();
+    if (D.sort.trim()) query.sort = D.sort.trim();
+    if (D.excl.trim()) query._source_excludes = D.excl.trim();
+    const t = conn;
+    try {
+      const [r] = await Promise.all([req('/' + encodeURIComponent(D.index) + '/_search', query), docsMapping(D.index)]);
+      if (t !== conn) return;
+      if (r.status >= 400) {
+        const reason = r.json?.error?.root_cause?.[0]?.reason || r.json?.error?.reason || r.body.slice(0, 300);
+        throw new Error(`HTTP ${r.status}: ${reason}`);
+      }
+      if (r.cut) throw new Error('The answer is larger than the 64 KB Krust passes to a widget: show fewer documents, or leave out more fields.');
+      if (r.json == null) throw new Error('The answer is not JSON: ' + r.body.slice(0, 200));
+      D.res = { took: r.json.took, timedOut: r.json.timed_out, total: r.json.hits?.total, hits: r.json.hits?.hits || [], ms: r.ms };
+      updEl.textContent = 'updated ' + new Date().toLocaleTimeString();
+      krust.report({ text: `OpenSearch documents of index ${quoted(D.index)}, query ${quoted(D.q || '*')}${D.sort ? ', sorted by ' + quoted(D.sort) : ''}: ${D.res.total?.value ?? '?'} in all, showing ${D.from + 1} to ${D.from + D.res.hits.length}` });
+    } catch (e) { D.err = e.message || String(e); D.res = null; }
+    finally { D.loading = false; }
+    render();
+  }
+  function openDocs(index) {
+    if (index !== D.index) { D.index = index; D.q = ''; D.sort = ''; }
+    D.from = 0; D.res = null; setTab('docs');
+  }
+  function readDocInputs() {
+    const v = (id) => document.getElementById(id)?.value ?? '';
+    D.index = v('dIndex').trim(); D.q = v('dQ'); D.sort = v('dSort'); D.excl = v('dExcl');
+  }
+
+  // turn strings holding JSON (e.g. _payload) into objects, for reading only
+  const deepParse = (x, depth = 0) => {
+    if (depth > 6) return x;
+    if (typeof x === 'string') { const s = x.trim(); if ((s[0] === '{' && s.endsWith('}')) || (s[0] === '[' && s.endsWith(']'))) { try { return deepParse(JSON.parse(s), depth + 1); } catch {} } return x; }
+    if (Array.isArray(x)) return x.map(v => deepParse(v, depth + 1));
+    if (x && typeof x === 'object') { const o = {}; for (const [k, v] of Object.entries(x)) o[k] = deepParse(v, depth + 1); return o; }
+    return x;
+  };
+  const cellOf = (v) => {
+    if (v === undefined) return '';
+    if (v === null) return '<span class="jz">null</span>';
+    const s = typeof v === 'object' ? JSON.stringify(v) : String(v);
+    const t = esc(s.length > 120 ? s.slice(0, 120) + '…' : s);
+    return typeof v === 'object' ? `<span class="muted mono">${t}</span>` : typeof v === 'number' ? `<span class="jn">${t}</span>` : t;
+  };
+
+  function rDocs() {
+    const list = D.idxList[conn] || [];
+    const res = D.res, map = D.maps[conn + '|' + D.index] || {};
+    const total = res?.total?.value, rel = res?.total?.relation;
+    const winMax = Math.min(total ?? 0, 10000);
+    const page = Math.floor(D.from / D.size) + 1, pages = Math.max(1, Math.ceil(winMax / D.size));
+    // columns: union of top-level _source keys, choice saved per connection+index
+    const keys = []; for (const h of res?.hits || []) for (const k of Object.keys(h._source || {})) if (!keys.includes(k)) keys.push(k);
+    const ck = conn + '|' + D.index; ui.docCols = ui.docCols || {};
+    let cols = (ui.docCols[ck] || keys.slice(0, 7)).filter(k => keys.includes(k));
+    const [sf, sd] = D.sort.split(':');
+    const sortables = Object.keys(map).map(f => sortFieldFor(map, f)).filter(Boolean);
+    const head = ['_id', ...cols].map(c => {
+      const f = c === '_id' ? null : sortFieldFor(map, c);
+      const arr = f && sf === f ? `<span class="arr">${sd === 'desc' ? '▼' : '▲'}</span>` : '';
+      return `<th class="${f ? '' : 'nos'}" ${f ? `data-dsort="${esc(f)}" title="Sort by ${esc(f)}"` : `title="${c === '_id' ? '' : 'Not sortable (text or object)'}"`}>${esc(c)}${arr}</th>`;
+    }).join('');
+    const rows = (res?.hits || []).map((h, i) => `<tr data-hit="${i}" class="${i === D.sel ? 'sel' : ''}"><td class="mono">${esc(h._id)}</td>${cols.map(c => `<td>${cellOf(h._source?.[c])}</td>`).join('')}</tr>`).join('');
+    const info = D.loading ? 'Searching…' : res ? `${fmtN(total)}${rel === 'gte' ? '+' : ''} docs · ${res.took} ms (${res.ms} ms through Krust)${res.timedOut ? ' · <span class="yellow">timed out</span>' : ''}` : '';
+    let body;
+    if (!D.index) body = '<div class="empty">Pick an index or alias, or click an index on the Indices tab.</div>';
+    else if (D.err) body = `<div class="empty red" style="white-space:pre-wrap">${esc(D.err)}</div>`;
+    else if (!res) body = '<div class="empty">Loading…</div>';
+    else if (!res.hits.length) body = '<div class="empty">No document matches.</div>';
+    else body = `<table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+    let drawer = '';
+    const h = res?.hits?.[D.sel];
+    if (h) {
+      const doc = { _index: h._index, _id: h._id, _score: h._score, ...(h.sort ? { sort: h.sort } : {}), _source: D.parse ? deepParse(h._source) : h._source };
+      drawer = `<div class="drawer"><div class="dh"><b title="${esc(h._id)}">${esc(h._id)}</b><span class="muted">${esc(h._index)}</span><span class="spacer"></span>
+        <button data-dnav="-1" title="Previous document">‹</button><button data-dnav="1" title="Next document">›</button>
+        <button data-rest="/${esc(encodeURIComponent(h._index))}/_doc/${esc(encodeURIComponent(h._id))}" title="GET _doc in the REST tab, with every field">REST</button>
+        <button id="dCopy">Copy JSON</button><button id="dClose" title="Close (Esc)">✕</button></div>
+        <pre id="dJson">${hl(doc)}</pre></div>`;
+    }
+    return `<div class="docs">
+      <div class="bar1"><span class="ro" title="Sends GET _search and _mapping only: changes nothing">READ-ONLY</span>
+        <input type="text" class="ix" id="dIndex" list="dIdxList" value="${esc(D.index)}" placeholder="index or alias" spellcheck="false">
+        <datalist id="dIdxList">${list.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+        <input type="search" class="q" id="dQ" value="${esc(D.q)}" placeholder='Lucene query, such as status:paid AND amount:>50   ·   _id:42   ·   empty for all' spellcheck="false">
+        <button class="primary" id="dGo">Search</button></div>
+      <div class="bar2">
+        <span class="muted">sort</span><input type="text" id="dSort" list="dSortList" value="${esc(D.sort)}" placeholder="field:asc|desc" style="width:190px" class="mono">
+        <datalist id="dSortList">${sortables.slice(0, 300).map(f => `<option value="${esc(f)}:desc"><option value="${esc(f)}:asc">`).join('')}</datalist>
+        <select id="dSize">${[10, 20, 50, 100].map(n => `<option ${n === D.size ? 'selected' : ''}>${n}</option>`).join('')}</select>
+        <span class="muted">leave out</span><input type="text" id="dExcl" value="${esc(D.excl)}" style="width:210px" class="mono" title="Fields left out of the documents (_source_excludes)">
+        <label class="chk" title="Show strings that hold JSON as objects in the document view"><input type="checkbox" id="dParse" ${D.parse ? 'checked' : ''}> decode JSON strings</label>
+        ${keys.length ? `<details class="cols"><summary>Columns (${cols.length}/${keys.length})</summary><div class="menu">${keys.map(k => `<label><input type="checkbox" data-dcol="${esc(k)}" ${cols.includes(k) ? 'checked' : ''}>${esc(k)}</label>`).join('')}</div></details>` : ''}
+        <span class="spacer"></span>
+        <span class="muted">${info}</span>
+        <button data-dpage="-1" ${D.from <= 0 || D.loading ? 'disabled' : ''}>‹</button>
+        <span class="muted mono">${res ? `${page}/${fmtN(pages)}` : ''}</span>
+        <button data-dpage="1" ${!res || D.from + D.size >= winMax || D.loading ? 'disabled' : ''}>›</button>
+      </div>
+      ${total > 10000 ? '<div class="muted" style="font-size:10.5px">Only the first 10,000 results can be paged (max_result_window): narrow them with the query or the sort.</div>' : ''}
+      <div class="dtable">${body}</div>
+      ${drawer}
+    </div>`;
+  }
+  function docsClick(e) {
+    const s = e.target.closest('[data-dsort]');
+    if (s) { const f = s.dataset.dsort, [cf, cd] = D.sort.split(':'); D.sort = cf !== f ? f + ':desc' : cd === 'desc' ? f + ':asc' : ''; D.from = 0; docsSearch(); return; }
+    const p = e.target.closest('[data-dpage]');
+    if (p) { D.from = Math.max(0, D.from + (+p.dataset.dpage) * D.size); docsSearch(); return; }
+    const n = e.target.closest('[data-dnav]');
+    if (n) { const len = D.res?.hits?.length || 0; D.sel = Math.min(len - 1, Math.max(0, D.sel + (+n.dataset.dnav))); render(); return; }
+    if (e.target.closest('#dClose')) { D.sel = -1; render(); return; }
+    if (e.target.closest('#dCopy')) { const t = document.getElementById('dJson')?.textContent || ''; (navigator.clipboard?.writeText(t) || Promise.reject()).then(() => { e.target.textContent = 'Copied'; }, () => { const r = document.createRange(); r.selectNodeContents(document.getElementById('dJson')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); e.target.textContent = 'Selected: press ⌘C'; }); return; }
+    const tr = e.target.closest('tr[data-hit]');
+    if (tr) { D.sel = +tr.dataset.hit; render(); }
+  }
+  function bindDocs() {
+    const go = () => { readDocInputs(); D.from = 0; docsSearch(); };
+    for (const id of ['dIndex', 'dQ', 'dSort', 'dExcl']) { const el = document.getElementById(id); if (el) el.onkeydown = (e) => { if (e.key === 'Enter') go(); }; }
+    const ix = document.getElementById('dIndex'); if (ix) ix.onchange = () => { if (ix.value.trim() !== D.index) { readDocInputs(); D.q = ''; D.sort = ''; D.from = 0; docsSearch(); } };
+    const g = document.getElementById('dGo'); if (g) g.onclick = go;
+    const sz = document.getElementById('dSize'); if (sz) sz.onchange = () => { readDocInputs(); D.size = +sz.value; D.from = 0; docsSearch(); };
+    const pr = document.getElementById('dParse'); if (pr) pr.onchange = () => { D.parse = pr.checked; saveDocs(); render(); };
+    document.querySelectorAll('[data-dcol]').forEach(cb => cb.onchange = () => {
+      const ck = conn + '|' + D.index; ui.docCols = ui.docCols || {};
+      ui.docCols[ck] = [...document.querySelectorAll('[data-dcol]')].filter(x => x.checked).map(x => x.dataset.dcol);
+      saveUi(); render(); const d = document.querySelector('details.cols'); if (d) d.open = true;
+    });
+  }
+  document.addEventListener('keydown', (e) => {
+    if (tab !== 'docs' || D.sel < 0 || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) return;
+    if (e.key === 'Escape') { D.sel = -1; render(); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const len = D.res?.hits?.length || 0; D.sel = Math.min(len - 1, Math.max(0, D.sel + (e.key === 'ArrowDown' ? 1 : -1))); render(); }
+  });
+
+  // ---------- render / control ----------
+  let loading = false;
+  function render() {
+    const d = cache[conn + ':' + tab];
+    try {
+      if (tab === 'rest') view.innerHTML = rRest();
+      else if (tab === 'docs') { const dt = view.querySelector('.dtable'), st = dt ? [dt.scrollTop, dt.scrollLeft] : null; view.innerHTML = rDocs(); const n = view.querySelector('.dtable'); if (n && st) [n.scrollTop, n.scrollLeft] = st; }
+      else if (!d) view.innerHTML = '<div class="empty">Loading…</div>';
+      else view.innerHTML = { overview: rOverview, nodes: rNodes, indices: rIndices, shards: rShards }[tab](d);
+    } catch (e) { errEl.textContent = 'Render: ' + e.message; }
+    bindInputs();
+  }
+  function bindInputs() {
+    const keep = (id, key) => { const el = document.getElementById(id); if (!el) return; el.oninput = () => { ui[key] = el.value; saveUi(); const pos = el.selectionStart; render(); const n = document.getElementById(id); n.focus(); n.setSelectionRange(pos, pos); }; };
+    keep('idxFilter', 'idxFilter'); keep('shFilter', 'shFilter');
+    const sys = document.getElementById('sys'); if (sys) sys.onchange = () => { ui.showSystem = sys.checked; saveUi(); render(); };
+    const rp = document.getElementById('rpath'); if (rp) rp.onkeydown = (e) => { if (e.key === 'Enter') sendRest(); };
+    const rs = document.getElementById('rsend'); if (rs) rs.onclick = sendRest;
+    if (tab === 'docs') bindDocs();
+    const rq = document.getElementById('rquick'); if (rq) rq.onchange = () => { if (rq.value) { document.getElementById('rpath').value = rq.value; sendRest(); } };
+  }
+  async function refresh() {
+    if (tab === 'rest' || tab === 'docs' || loading) return;
+    loading = true; const key = conn + ':' + tab, t = tab;
+    try { cache[key] = await load(t); errEl.textContent = ''; updEl.textContent = 'updated ' + new Date().toLocaleTimeString(); }
+    catch (e) { errEl.textContent = `[${conn}] ` + (e.message || e); if (!cache[key]) view.innerHTML = '<div class="empty">Could not load the data.</div>'; }
+    finally { loading = false; }
+    if (tab === t) {
+      // keep scroll position across refreshes
+      const top = view.scrollTop, left = view.scrollLeft; render(); view.scrollTop = top; view.scrollLeft = left;
+    }
+  }
+  function setTab(t) {
+    tab = t; LS('tab', t);
+    document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+    render();
+    if (t === 'docs') { docsIndexList().then(() => tab === 'docs' && render(), () => {}); if (D.index && !D.res && !D.loading) docsSearch(); }
+    else if (t !== 'rest') refresh();
+  }
+
+  document.getElementById('connName').textContent = conn;
+  document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => setTab(b.dataset.t));
+  document.getElementById('refresh').onclick = () => tab === 'rest' ? sendRest() : tab === 'docs' ? (readDocInputs(), docsSearch()) : refresh();
+  const auto = document.getElementById('auto');
+  auto.checked = LS('auto') ?? true;
+  auto.onchange = () => LS('auto', auto.checked);
+  setInterval(() => { if (auto.checked && !document.hidden) refresh(); }, 30000);
+
+  setTab(tab);
+})();
+</script>
+</body></html>

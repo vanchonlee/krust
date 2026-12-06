@@ -1,0 +1,20 @@
+{
+  "title": "MongoDB live",
+  "description": "Operations per second and latency of one MongoDB server, and documents, size and operations of each collection.",
+  "requires": { "krust": 1, "connectors": { "mongodb": 1 } },
+  "params": {
+    "connection": { "type": "connection", "connector": "mongodb", "label": "MongoDB" },
+    "collEvery": { "type": "number", "label": "Seconds between collection counts", "default": 30 },
+    "maxCollections": { "type": "number", "label": "Collections measured at most", "default": 100 }
+  },
+  "reads": {
+    "krust_plugin__mongodb__command": [
+      "serverStatus, without its large sections",
+      "top",
+      "listDatabases (names only)",
+      "listCollections (names only)",
+      "aggregate with $collStats storageStats"
+    ]
+  },
+  "maintainer": "krust"
+}
