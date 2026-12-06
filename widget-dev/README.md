@@ -6,7 +6,7 @@ What you need to build a widget for the [library](../widgets/), test it, and sen
 
 [`lab/widget-stacks-lab.yaml`](lab/widget-stacks-lab.yaml) runs Postgres, Redis, MongoDB, Kafka and
 OpenSearch with sample data in a namespace `widget-lab`, on any test cluster (kind, k3d, Docker
-Desktop). Build and take screenshots against it, never against a real system.
+Desktop). Build against it, never against a real system.
 
 ```bash
 kubectl create namespace widget-lab
@@ -57,7 +57,8 @@ kube-prometheus-stack or the `prometheus` Helm chart.
 - **`release.json`**: written by `bump.mjs`. Do not edit it by hand, except to reword your note.
 - **`README.md`**: the sections `## Shows`, `## Needs`, `## Parameters`, `## Reads`, `## Load` and
   `## Tested on`. Say what the widget costs a server at its defaults.
-- **`screenshot.png`**: the widget on the lab.
+- **`screenshot.png`**: the widget on the lab, or on its sample-data demo at
+  `https://krust.io/demo/<name>/index.html`, at 1024 points wide. Never a real system.
 
 ## Tools
 

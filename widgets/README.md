@@ -45,7 +45,7 @@ of a widget are `<name>/v<version>`: see [all tags](https://github.com/vanchonle
 | `widget.json` | What the widget needs: the Krust API, the connectors or plugins, its parameters, and what it reads |
 | `release.json` | Its ID, owners and versions |
 | `README.md` | What it shows, what it needs, what it reads, the load it puts on a server, and where it was tried |
-| `screenshot.png` | The widget, on the test lab, not on a real system |
+| `screenshot.png` | The widget on the test lab, or on its sample-data demo on krust.io; never on a real system |
 
 To add or change a widget, see [CONTRIBUTING.md](../CONTRIBUTING.md) and
 [widget-dev](../widget-dev/).

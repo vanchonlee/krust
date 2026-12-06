@@ -52,7 +52,7 @@ To add or change one, open a pull request.
 | Values of your cluster: connection names, namespaces, Services, the Prometheus target | Only as parameters in `widget.json`, with the lab's values as defaults |
 | Queries about your business: internal metric names, tables, collections, key patterns, service names, SLO thresholds | No. Keep that widget in your team's own private library, or make what is general a parameter |
 | Comments and strings with internal hostnames, IP addresses, cluster or team names, ticket IDs | No |
-| Screenshots, or data files, from a real system | No. Take the screenshot on the lab |
+| Screenshots, or data files, from a real system | No. Take the screenshot on the lab, or on the widget's sample-data demo |
 | The history of your own repository | No. Copy the folder; do not bring its commits |
 | Passwords and tokens | Never. Krust keeps connections in the Keychain; a widget never needs one |
 
