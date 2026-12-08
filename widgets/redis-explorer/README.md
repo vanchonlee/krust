@@ -10,7 +10,8 @@
 ## Needs
 
 - A Redis connection in Krust (plugin `redis`), to Redis 6 or later (`SCAN … TYPE`).
-- For a Redis Cluster: the widget sees the node the connection reaches, not the whole cluster.
+- Redis Cluster and Sentinel are not supported by Krust's Redis tool yet: a `MOVED` answer is shown as an error.
+- Key names that are not UTF-8 are skipped and counted in the key list's footer. Values that are not text open in the hex view, and a value cut at 64 KiB says so.
 
 ## Parameters
 
@@ -36,7 +37,7 @@ It reads the values of keys, which can be sessions or tokens: whoever sees the b
 - Every 2 seconds by default: `INFO`. Every 10 seconds: `SLOWLOG GET 128` and `SLOWLOG LEN`.
 - Listing keys: `DBSIZE`, then `SCAN` with `COUNT 1000`, stopping at 5,000 keys or 200 calls.
   Up to 20,000 keys it runs one `SCAN … TYPE` per type, six at a time.
-- Opening a key: four reads about it, then a page of 200 elements.
+- Opening a key: five reads about it (`TYPE`, `TTL`, `OBJECT ENCODING`, `MEMORY USAGE` and its size), then a page of 200 elements.
 
 Redis counts each call in `total_commands_processed`; the widget subtracts its own. With a
 password, Krust also sends `AUTH` each time it opens a connection (at most every 5 minutes per

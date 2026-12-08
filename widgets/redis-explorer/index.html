@@ -301,7 +301,20 @@ const CONFIG = {
   // ---- Redis through Krust ---------------------------------------------------------------
   const conn = CONFIG.connection;
   let own = 0, via = '';
-  async function rc(command, ...args) {
+  // The tool answers a string that is not UTF-8 as {base64}, and one over 64 KiB as {text, truncated, bytes} or
+  // {base64, truncated, bytes}. Bin holds the bytes of the first kind; its text form escapes what is not printable.
+  class Bin {
+    constructor(b64, trunc, total) { this.u8 = Uint8Array.from(atob(b64), c => c.charCodeAt(0)); this.trunc = !!trunc; this.total = total ?? this.u8.length; }
+    toString() { let o = ''; for (const x of this.u8) o += x >= 32 && x < 127 ? String.fromCharCode(x) : '\\x' + x.toString(16).padStart(2, '0'); return o; }
+    toJSON() { return this.toString(); }
+  }
+  // Inside lists, hashes, sets and so on: text stays a string (a cut one loses its tail), bytes become a Bin.
+  const norm = v => Array.isArray(v) ? v.map(norm)
+    : v && typeof v === 'object' && typeof v.base64 === 'string' ? new Bin(v.base64, v.truncated, v.bytes)
+    : v && typeof v === 'object' && typeof v.text === 'string' && v.truncated ? v.text
+    : v;
+  const rc = async (...a) => norm(await rcRaw(...a));
+  async function rcRaw(command, ...args) {
     own++;
     const r = await krust.call('krust_plugin__redis__command', { command, args: args.map(String), target: conn });
     if (r && typeof r === 'object') {
@@ -364,7 +377,7 @@ const CONFIG = {
   let keys = new Map();            // key -> type ('?' until known)
   let tree = null, rows = [], cursorIdx = -1;
   const expanded = new Set(), collapsedByUser = new Set();
-  let scanGen = 0, scanning = false, truncated = false, partial = false, scanMs = 0, dbsize = null, scanMode = '';
+  let binKeys = 0, scanGen = 0, scanning = false, truncated = false, partial = false, scanMs = 0, dbsize = null, scanMode = '';
   let selKey = null;
 
   function pattern() {
@@ -375,7 +388,7 @@ const CONFIG = {
 
   async function scanKeys() {
     const gen = ++scanGen;
-    scanning = true; truncated = false; partial = false;
+    scanning = true; truncated = false; partial = false; binKeys = 0;
     $('scanspin').innerHTML = '<span class="spin"></span>';
     const t0 = performance.now();
     const found = new Map();
@@ -394,7 +407,7 @@ const CONFIG = {
           const [c, batch] = await rc('SCAN', ...args);
           if (gen !== scanGen) return;
           cur = String(c);
-          for (const k of batch || []) if (!found.has(k)) found.set(k, t || keys.get(k) || '?');
+          for (const k of batch || []) { if (typeof k !== 'string') { binKeys++; continue; } if (!found.has(k)) found.set(k, t || keys.get(k) || '?'); }
           if (found.size >= CONFIG.maxKeys) { truncated = true; return; }
           if (++calls >= CONFIG.maxScanCalls && cur !== '0') { partial = true; return; }
           paint(false);
@@ -499,6 +512,7 @@ const CONFIG = {
       html = `${int(n)} key${n === 1 ? '' : 's'} · ${Math.round(scanMs)} ms`;
       if (scanMode === 'type' && $('tfilter').value === 'all' && pattern() === '*' && dbsize != null && dbsize > n) html += ` · <span title="Keys of module types (JSON, TimeSeries, …) are not listed by type scans">${int(dbsize - n)} other</span>`;
     }
+    if (binKeys && !scanning) html += ` · <span title="Keys whose names are not UTF-8 are not listed">${int(binKeys)} non-text skipped</span>`;
     $('sfoot').innerHTML = html;
   }
 
@@ -670,9 +684,21 @@ const CONFIG = {
     const c = cur, P = CONFIG.pageSize;
     if (c.type === 'string') {
       const big = c.len > CONFIG.maxString;
-      c.str = String(big ? await rc('GETRANGE', c.key, 0, CONFIG.maxString - 1) : await rc('GET', c.key) ?? '');
-      c.trunc = big;
+      let raw = big ? await rcRaw('GETRANGE', c.key, 0, CONFIG.maxString - 1) : await rcRaw('GET', c.key);
       if (gen !== valGen) return;
+      raw = raw ?? '';
+      c.bin = null; c.trunc = big; c.total = c.len;
+      if (typeof raw === 'string') c.str = raw;
+      else if (raw && typeof raw.text === 'string') { c.str = raw.text; c.trunc = true; c.total = raw.bytes ?? c.len; }
+      else if (raw && typeof raw.base64 === 'string') {
+        let b = new Bin(raw.base64, raw.truncated, raw.bytes), text = null;
+        // A range can end inside a character: drop up to 3 trailing bytes and see whether the rest is text.
+        if (big || b.trunc) for (let cut = 0; cut <= 3 && text == null && b.u8.length > cut; cut++) { try { text = new TextDecoder('utf-8', { fatal: true }).decode(b.u8.slice(0, b.u8.length - cut)); } catch {} }
+        if (text != null) c.str = text; else { c.bin = b; c.str = b.toString(); }
+        if (b.trunc || big) { c.trunc = true; c.total = b.trunc ? b.total : c.len; }
+      } else c.str = String(raw);
+      c.shown = c.bin ? c.bin.u8.length : new TextEncoder().encode(c.str).length;
+      if (!c.trunc) c.total = c.shown;
       return renderString();
     }
     if (c.done) return;
@@ -691,10 +717,11 @@ const CONFIG = {
       else for (let i = 0; i < flat.length; i += 2) add.push([s + i / 2, flat[i], flat[i + 1]]);
       c.done = s + add.length >= c.len || add.length < P;
     } else if (c.type === 'stream') {
-      const start = c.rows.length ? '(' + c.rows[c.rows.length - 1][0] : '-';
-      const ents = await rc('XRANGE', c.key, start, '+', 'COUNT', 100);
-      for (const [id, f] of ents) { const o = {}; if (Array.isArray(f)) for (let i = 0; i < f.length; i += 2) o[f[i]] = f[i + 1]; add.push([id, o]); }
-      c.done = ents.length < 100;
+      // Start at the last id (inclusive: an exclusive "(" needs Redis 6.2) and drop it.
+      const last = c.rows.length ? c.rows[c.rows.length - 1][0] : null, count = P + (last ? 1 : 0);
+      const ents = await rc('XRANGE', c.key, last || '-', '+', 'COUNT', count);
+      c.done = ents.length < count;
+      for (const [id, f] of ents) { if (id === last) continue; const o = {}; if (Array.isArray(f)) for (let i = 0; i < f.length; i += 2) o[f[i]] = f[i + 1]; add.push([id, o]); }
     } else {
       if (gen !== valGen) return;
       $('ibody').innerHTML = `<div class="placeholder"><div class="big">No viewer for type “${esc(c.type)}”</div><div>Module types can be read with their own commands.</div></div>`;
@@ -702,7 +729,7 @@ const CONFIG = {
     }
     if (gen !== valGen) return;
     // SCAN-family may repeat elements; keep the first.
-    if (c.type === 'hash' || c.type === 'set') { c.seen = c.seen || new Set(); add = add.filter(r => !c.seen.has(r[0]) && c.seen.add(r[0])); }
+    if (c.type === 'hash' || c.type === 'set') { c.seen = c.seen || new Set(); add = add.filter(r => !c.seen.has(String(r[0])) && c.seen.add(String(r[0]))); }
     c.rows.push(...add);
     // HSCAN/SSCAN can return an empty batch with a non-zero cursor; keep going a little.
     if (!c.done && !add.length && (c.type === 'hash' || c.type === 'set') && (c.empties = (c.empties || 0) + 1) < 20) return loadPage(gen);
@@ -715,8 +742,8 @@ const CONFIG = {
     return escT(JSON.stringify(obj, null, 2)).replace(/("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|-?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b/g,
       (m, s, colon, kw) => s ? (colon ? `<span class="jk">${s}</span>${colon}` : `<span class="js">${s}</span>`) : kw ? `<span class="jb">${m}</span>` : `<span class="jn">${m}</span>`);
   }
-  function hexdump(str, max = 8192) {
-    const b = new TextEncoder().encode(str), n = Math.min(b.length, max); let out = '';
+  function hexdump(b, max = 8192) {
+    const n = Math.min(b.length, max); let out = '';
     for (let o = 0; o < n; o += 16) {
       let hex = '', asc = '';
       for (let i = 0; i < 16; i++) { if (o + i < n) { const x = b[o + i]; hex += x.toString(16).padStart(2, '0') + (i === 7 ? '  ' : ' '); asc += x >= 32 && x < 127 ? String.fromCharCode(x) : '.'; } else hex += i === 7 ? '    ' : '   '; }
@@ -726,17 +753,17 @@ const CONFIG = {
     return out;
   }
   function renderString() {
-    const c = cur, j = isJSON(c.str);
+    const c = cur, j = c.bin ? null : isJSON(c.str);
     const modes = [['auto', 'Auto'], ['text', 'Text'], ['json', 'JSON'], ['hex', 'Hex']];
     if (c.view === 'json' && !j) c.view = 'auto';
     $('ibar').innerHTML = `<div class="seg" id="seg">${modes.map(([v, l]) => `<button data-v="${v}" class="${c.view === v ? 'on' : ''}" ${v === 'json' && !j ? 'disabled style="opacity:.4"' : ''}>${l}</button>`).join('')}</div>
-      <span class="meta">${j ? 'valid JSON' : 'text'}${c.trunc ? ` · first ${bytes(CONFIG.maxString)} of ${bytes(c.len)}` : ''}</span><span class="sp"></span>
+      <span class="meta">${j ? 'valid JSON' : c.bin ? 'binary' : 'text'}${c.trunc ? ` · first ${bytes(c.shown)} of ${bytes(c.total)}` : ''}</span><span class="sp"></span>
       <button class="tb-btn" id="s-copy">Copy value</button>`;
     $('seg').onclick = e => { const b = e.target.closest('button[data-v]'); if (!b || b.disabled) return; c.view = b.dataset.v; renderString(); };
     $('s-copy').onclick = () => copy(c.str, 'value');
-    const v = c.view === 'auto' ? (j ? 'json' : 'text') : c.view;
-    const body = v === 'json' ? hlJSON(j) : v === 'hex' ? hexdump(c.str) : escT(c.str) || '<span class="hexo">(empty string)</span>';
-    $('ibody').innerHTML = (c.trunc ? `<div class="notice">Showing the first ${bytes(CONFIG.maxString)} of ${bytes(c.len)}.</div>` : '') + `<pre class="val sel-ok ${v === 'hex' ? 'nowrap' : ''}">${body}</pre>`;
+    const v = c.view === 'auto' ? (j ? 'json' : c.bin ? 'hex' : 'text') : c.view;
+    const body = v === 'json' ? hlJSON(j) : v === 'hex' ? hexdump(c.bin ? c.bin.u8 : new TextEncoder().encode(c.str)) : escT(c.str) || '<span class="hexo">(empty string)</span>';
+    $('ibody').innerHTML = (c.trunc ? `<div class="notice">Showing the first ${bytes(c.shown)} of ${bytes(c.total)}.</div>` : '') + `<pre class="val sel-ok ${v === 'hex' ? 'nowrap' : ''}">${body}</pre>`;
   }
 
   // Collection viewer
@@ -828,15 +855,15 @@ const CONFIG = {
   new ResizeObserver(() => { const el = $('chart'); if (plot && el.clientWidth) plot.setSize({ width: el.clientWidth, height: Math.max(60, el.clientHeight) }); }).observe($('chart'));
 
   async function poll() {
-    pollT = null;
+    clearTimeout(pollT); pollT = null;
     if (paused) return;
     try {
+      // One plain INFO: several sections in one call need Redis 7.
+      const info = parseInfo(await rc('INFO'));
       if (!server) {
-        server = parseInfo(await rc('INFO', 'server'));
-        server.at = Date.now() / 1000;
+        server = { ...info, at: Date.now() / 1000 };
         $('st-ver').textContent = `Redis ${server.redis_version} · ${server.redis_mode}`;
       }
-      const info = parseInfo(await rc('INFO', 'stats', 'clients', 'memory', 'keyspace'));
       const t = Date.now() / 1000;
       const s = { t, cmds: +info.total_commands_processed, own, hits: +info.keyspace_hits, misses: +info.keyspace_misses, in: +info.total_net_input_bytes, out: +info.total_net_output_bytes };
       if (prev && s.cmds >= prev.cmds) {
