@@ -13,7 +13,8 @@ Every number is the server's, across all its databases, not only the database th
 
 - A Postgres connection in Krust (plugin `postgres`).
 - To see other users' statements: a login with `pg_read_all_stats` or a superuser. Without it,
-  Postgres shows `<insufficient privilege>` in place of their statements.
+  Postgres hides their statements and their state, so those sessions are not listed and not
+  counted as active; the board says how many it cannot see.
 
 ## Parameters
 

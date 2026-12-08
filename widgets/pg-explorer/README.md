@@ -33,8 +33,9 @@ Nothing refreshes by itself.
 | `maxTables` | `1000` | Tables and views listed at most |
 
 Krust passes at most 1000 rows and about 256 KiB of them. A page of a wide table can come back
-short: the widget then says so, and a smaller page fixes it. A value over 64 KiB comes cut, and the
-widget shows its size.
+short: the widget then says so, and a smaller page fixes it. A text value over 64 KiB comes cut, and the
+widget shows its size; a `json` or `jsonb` value is not cut. A single row over 256 KiB comes back
+empty and cannot be shown in the Data tab: the widget says so, and the SQL tab can name fewer columns.
 
 ## Reads
 

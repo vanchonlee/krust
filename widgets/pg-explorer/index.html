@@ -280,7 +280,7 @@ const CONFIG = {
       page.rows = r.rows; page.cols = r.columns;
       grid($('g-data'), r, { sortable: true, rownum: page.offset + 1, onRow: i => showRow(i) });
       $('prev').disabled = page.offset === 0; $('next').disabled = !more;
-      $('s-data').textContent = `rows ${r.rows.length ? page.offset + 1 : 0}–${page.offset + r.rows.length}${cut ? ' (the answer was cut at 256 KiB: choose a smaller page)' : more ? ' (more)' : ''} · ${Math.round(performance.now() - t0)} ms · ${q}`;
+      $('s-data').textContent = `rows ${r.rows.length ? page.offset + 1 : 0}–${page.offset + r.rows.length}${cut && !r.rows.length ? ' (the first row alone is over 256 KiB and cannot be shown: name fewer columns in the SQL tab)' : cut ? ' (the answer was cut at 256 KiB: choose a smaller page)' : more ? ' (more)' : ''} · ${Math.round(performance.now() - t0)} ms · ${q}`;
       resetDetail();
     } catch (e) { if (seq !== dataSeq) return; $('s-data').textContent = ''; $('g-data').innerHTML = ''; showErr(errMsg(e)); }
   }
@@ -364,7 +364,8 @@ const CONFIG = {
     const t0 = performance.now();
     try {
       const r = await sql(text);
-      grid($('g-sql'), r, { rownum: 1 });
+      if (explain && r.rows.length) $('g-sql').innerHTML = `<pre class="ddl">${esc(r.rows.map(x => x[0]).join('\n'))}</pre>`;   // keep the plan's indentation
+      else grid($('g-sql'), r, { rownum: 1 });
       $('s-sql').textContent = `${r.rows.length} row(s)${r.truncated ? ' (cut at 1000 rows or 256 KiB: add a LIMIT or name fewer columns)' : ''} · ${Math.round(performance.now() - t0)} ms · via ${r.via || conn}`;
       if (!explain) {
         const i = history.indexOf(text); if (i >= 0) history.splice(i, 1);

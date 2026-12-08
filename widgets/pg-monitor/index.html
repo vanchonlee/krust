@@ -129,7 +129,7 @@ const CONFIG = {
     const ckpt = ver >= 170000 ? `(SELECT json_build_object('timed', num_timed, 'req', num_requested) FROM pg_stat_checkpointer)`
       : `(SELECT json_build_object('timed', checkpoints_timed, 'req', checkpoints_req) FROM pg_stat_bgwriter)`;
     const repl = standby
-      ? `json_build_object('standby', true, 'delay', extract(epoch FROM clock_timestamp() - pg_last_xact_replay_timestamp())::float8)`
+      ? `json_build_object('standby', true, 'delay', CASE WHEN pg_last_wal_receive_lsn() = pg_last_wal_replay_lsn() THEN 0 ELSE extract(epoch FROM clock_timestamp() - pg_last_xact_replay_timestamp())::float8 END)`
       : `(SELECT json_build_object('standby', false, 'n', count(*), 'lag', max(pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn))) FROM pg_stat_replication)`;
     const maxT = Math.max(1, Math.min(200, Math.floor(+CONFIG.maxTables) || 30));
     return `SELECT json_build_object(
@@ -218,7 +218,9 @@ const CONFIG = {
 
   function apply(s) {
     let tps = null, rowsRate = null, hit = null, wal = null;
-    if (prev && s.now > prev.now) {
+    // A counter that went down (statistics reset, a database dropped): skip this sample.
+    const dropped = prev && (['commit', 'rollback', 'blks_read', 'blks_hit', 'returned', 'fetched', 'inserted', 'updated', 'deleted', 'temp_bytes', 'deadlocks'].some(k => +s.db[k] < +prev.db[k]) || (s.wal && prev.wal && +s.wal.bytes < +prev.wal.bytes));
+    if (prev && !dropped && s.now > prev.now) {
       const dt = s.now - prev.now;
       const r = k => Math.max(0, (+s.db[k] - +prev.db[k]) / dt);
       // This widget's own polls are read-only transactions, each counted as one rollback.
@@ -255,8 +257,8 @@ const CONFIG = {
     set('s-xact', dur(s.oldest_xact), s.oldest_xact > 300 ? 'bad' : s.oldest_xact > 30 ? 'warn' : '');
     det('d-xact', 'oldest open transaction');
     const rp = s.repl || {};
-    if (rp.standby) { set('s-repl', dur(rp.delay), rp.delay > 300 ? 'bad' : rp.delay > 30 ? 'warn' : ''); det('d-repl', 'standby · since the last replayed transaction'); }
-    else { set('s-repl', +rp.n ? bytes(+rp.lag) : 'none', +rp.lag > 1 << 30 ? 'bad' : +rp.lag > 64 << 20 ? 'warn' : ''); det('d-repl', +rp.n ? `${rp.n} standby${+rp.n === 1 ? '' : 's'} · largest replay lag` : 'no standby streams from here'); }
+    if (rp.standby) { set('s-repl', dur(rp.delay), rp.delay > 300 ? 'bad' : rp.delay > 30 ? 'warn' : ''); det('d-repl', 'standby · 0 when caught up, else age of the last replayed transaction'); }
+    else { set('s-repl', +rp.n ? (rp.lag == null ? 'n/a' : bytes(+rp.lag)) : 'none', +rp.lag > 1 << 30 ? 'bad' : +rp.lag > 64 << 20 ? 'warn' : ''); det('d-repl', +rp.n ? `${rp.n} standby${+rp.n === 1 ? '' : 's'} · ${rp.lag == null ? 'lag not visible to this login' : 'largest replay lag'}` : 'no standby streams from here'); }
     set('s-db', bytes(+s.db_size));
     det('d-db', `${s.db_name}, the connection's database`);
     const w = Object.entries(s.waits || {});
