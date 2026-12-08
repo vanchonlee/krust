@@ -135,13 +135,13 @@
   const num = (v) => v == null || v === '' ? null : Number(v);
   const fmtN = (v) => v == null || isNaN(v) ? '–' : Number(v).toLocaleString('en-US');
   const fmtB = (b) => { b = num(b); if (b == null || isNaN(b)) return '–'; const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']; let i = 0; while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; } return (i ? b.toFixed(b >= 100 ? 0 : 1) : b) + ' ' + u[i]; };
-  const fmtDur = (ms) => { ms = num(ms); if (ms == null) return '–'; const s = ms / 1000, d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
+  const fmtDur = (ms) => { const raw = ms; ms = num(ms); if (ms == null) return '–'; if (isNaN(ms)) return esc(raw); const s = ms / 1000, d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
   const pctColor = (p, warn = 75, bad = 90) => p >= bad ? '#ff6b6b' : p >= warn ? '#f5a524' : '#4cc38a';
   const bar = (p, warn, bad) => { p = num(p); if (p == null || p < 0) return '<span class="muted">–</span>'; return `<span class="bar"><i style="width:${Math.min(100, p)}%;background:${pctColor(p, warn, bad)}55"></i><b>${p}%</b></span>`; };
   // Names come from the data, and anyone who can write to the cluster picks them. krust.report's text
   // goes back to Claude: quote names, short and in a plain character set, so they read as data.
   const quoted = s => JSON.stringify(String(s).replace(/[^\w.:\/@#{}*-]/g, '?').slice(0, 60));
-  const isSystem = (i) => i.startsWith('.') || i.startsWith('top_queries-') || i.startsWith('security-auditlog');
+  const isSystem = (i) => (i.startsWith('.') && !i.startsWith('.ds-')) || i.startsWith('top_queries-') || i.startsWith('security-auditlog');
 
   async function req(path, query = {}) {
     const t0 = performance.now();
@@ -198,27 +198,35 @@
         getJSON('/_cluster/health'),
         getJSON('/'),
         getJSON('/_cluster/stats', { filter_path: 'indices.count,indices.docs,indices.store.size_in_bytes,indices.shards.total,indices.shards.primaries,indices.segments.count,nodes.count,nodes.versions,nodes.jvm.mem,nodes.fs,nodes.os.mem,nodes.os.available_processors' }),
-        getJSON('/_cat/indices/' + PATTERN, { format: 'json', h: 'index,health,status' }).catch(() => null),
+        getJSON('/_cat/indices/' + PATTERN, { format: 'json', expand_wildcards: 'all', h: 'index,health,status' }).catch(() => null),
       ]);
       return { health, root, stats, idx };
     }
     if (t === 'nodes') {
-      const [nodes, attrs] = await Promise.all([
-        getJSON('/_cat/nodes', { format: 'json', bytes: 'b', h: 'name,ip,node.role,cluster_manager,version,heap.percent,heap.max,ram.percent,ram.max,cpu,load_1m,load_5m,load_15m,disk.used_percent,disk.total,disk.avail,uptime,shards' , time: 'ms' }).catch(() => getJSON('/_cat/nodes', { format: 'json', bytes: 'b', time: 'ms', h: 'name,ip,node.role,cluster_manager,version,heap.percent,heap.max,ram.percent,ram.max,cpu,load_1m,load_5m,load_15m,disk.used_percent,disk.total,disk.avail,uptime' })),
+      // OpenSearch 2+ names the column cluster_manager; 1.x and Elasticsearch 7 call it master (a column the cluster does not know is left out of the answer).
+      const NODE_H = 'name,ip,node.role,version,heap.percent,heap.max,ram.percent,cpu,load_1m,load_5m,load_15m,disk.used_percent,disk.total,uptime,shards';
+      const catNodes = (m) => getJSON('/_cat/nodes', { format: 'json', bytes: 'b', time: 'ms', h: m + ',' + NODE_H });
+      const [nodes0, attrs] = await Promise.all([
+        catNodes('cluster_manager'),
         getJSON('/_cat/nodeattrs', { format: 'json', h: 'node,attr,value' }).catch(() => []),
       ]);
+      let nodes = nodes0;
+      if (nodes.length && nodes.every(n => n.cluster_manager === undefined)) {
+        const alt = await catNodes('master').catch(() => null);
+        if (alt) nodes = alt.map(n => ({ ...n, cluster_manager: n.master }));
+      }
       return { nodes, attrs };
     }
     if (t === 'indices') {
       const [idx, aliases] = await Promise.all([
-        getJSON('/_cat/indices/' + PATTERN, { format: 'json', bytes: 'b', h: 'index,health,status,pri,rep,docs.count,docs.deleted,store.size,pri.store.size,creation.date.string,uuid' }),
+        getJSON('/_cat/indices/' + PATTERN, { format: 'json', expand_wildcards: 'all', bytes: 'b', h: 'index,health,status,pri,rep,docs.count,docs.deleted,store.size,pri.store.size,creation.date' }),
         getJSON('/_cat/aliases', { format: 'json', h: 'alias,index' }).catch(() => []),
       ]);
       return { idx, aliases };
     }
     if (t === 'shards') {
       const [shards, nodes] = await Promise.all([
-        getJSON('/_cat/shards/' + PATTERN, { format: 'json', bytes: 'b', h: 'index,shard,prirep,state,node,store,docs,unassigned.reason' }),
+        getJSON('/_cat/shards/' + PATTERN, { format: 'json', expand_wildcards: 'all', bytes: 'b', h: 'index,shard,prirep,state,node,store,docs,unassigned.reason' }).catch(e => /HTTP 400/.test(e.message) ? getJSON('/_cat/shards/' + PATTERN, { format: 'json', bytes: 'b', h: 'index,shard,prirep,state,node,store,docs,unassigned.reason' }) : Promise.reject(e)),
         getJSON('/_cat/nodes', { format: 'json', h: 'name,node.role' }),
       ]);
       return { shards, nodes };
@@ -229,36 +237,38 @@
   // ---------- renderers ----------
   function rOverview(d) {
     const h = d.health, s = d.stats, n = s.nodes || {}, ix = s.indices || {};
+    const dist = d.root.version?.distribution || 'elasticsearch';   // Elasticsearch has no distribution field
     const counts = { green: 0, yellow: 0, red: 0 }; let closed = 0;
     for (const i of d.idx || []) { if (i.status === 'close') closed++; else if (counts[i.health] != null) counts[i.health]++; }
     const jvm = n.jvm?.mem || {}, fs = n.fs || {}, mem = n.os?.mem || {};
     const tile = (l, v) => `<div class="tile"><div class="l">${l}</div><div class="v">${v}</div></div>`;
     const roles = Object.entries(n.count || {}).filter(([k, v]) => v && k !== 'total').map(([k, v]) => `<span class="pill">${esc(k)} ${v}</span>`).join('');
-    krust.report({ text: `OpenSearch cluster ${quoted(h.cluster_name)} ${h.status}: ${h.number_of_nodes} nodes (${h.number_of_data_nodes} data), ${ix.count} indices, ${h.active_shards} active shards, ${h.unassigned_shards} unassigned, ${fmtN(ix.docs?.count)} docs, ${fmtB(ix.store?.size_in_bytes)}` });
+    krust.report({ text: `${dist === 'opensearch' ? 'OpenSearch' : 'Search'} cluster ${quoted(h.cluster_name)} ${h.status}: ${h.number_of_nodes} nodes (${h.number_of_data_nodes} data), ${ix.count} indices, ${h.active_shards} active shards, ${h.unassigned_shards} unassigned, ${fmtN(ix.docs?.count)} docs, ${fmtB(ix.store?.size_in_bytes)}` });
     return `
       <div class="banner">
         <span class="dot ${esc(h.status)}" style="width:14px;height:14px"></span>
         <span class="status ${esc(h.status)}">${esc(h.status)}</span>
         <div><div style="font-weight:600;font-size:13px">${esc(h.cluster_name)}</div>
-          <div class="muted">${esc(d.root.version?.distribution || 'opensearch')} ${esc(d.root.version?.number || '')} · Lucene ${esc(d.root.version?.lucene_version || '')} · connection <span class="mono">${esc(conn)}</span></div></div>
+          <div class="muted">${esc(dist)} ${esc(d.root.version?.number || '')} · Lucene ${esc(d.root.version?.lucene_version || '')} · connection <span class="mono">${esc(conn)}</span></div></div>
         <span class="spacer"></span><div>${roles}</div>
       </div>
       <div class="tiles">
-        ${tile('Nodes / data', `${fmtN(h.number_of_nodes)} <small>/ ${fmtN(h.number_of_data_nodes)}</small>`)}
-        ${tile('Active shards', `${fmtN(h.active_shards)} <small>${fmtN(h.active_primary_shards)} pri</small>`)}
+        ${tile('Nodes / data (cluster)', `${fmtN(h.number_of_nodes)} <small>/ ${fmtN(h.number_of_data_nodes)}</small>`)}
+        ${tile('Active shards (cluster)', `${fmtN(h.active_shards)} <small>${fmtN(h.active_primary_shards)} pri</small>`)}
         ${tile('Relocating / init', `${fmtN(h.relocating_shards)} / ${fmtN(h.initializing_shards)}`)}
-        ${tile('Unassigned', `<span class="${+h.unassigned_shards ? 'red' : 'green'}">${fmtN(h.unassigned_shards)}</span> <small>delayed ${fmtN(h.delayed_unassigned_shards)}</small>`)}
-        ${tile('Pending tasks', `<span class="${+h.number_of_pending_tasks ? 'yellow' : ''}">${fmtN(h.number_of_pending_tasks)}</span> <small>max wait ${fmtN(h.task_max_waiting_in_queue_millis)} ms</small>`)}
+        ${tile('Unassigned (cluster)', `<span class="${+h.unassigned_shards ? 'red' : 'green'}">${fmtN(h.unassigned_shards)}</span> <small>delayed ${fmtN(h.delayed_unassigned_shards)}</small>`)}
+        ${tile('Pending tasks (cluster)', `<span class="${+h.number_of_pending_tasks ? 'yellow' : ''}">${fmtN(h.number_of_pending_tasks)}</span> <small>max wait ${fmtN(h.task_max_waiting_in_queue_millis)} ms</small>`)}
         ${tile('Active shards %', `${(+h.active_shards_percent_as_number).toFixed(1)}<small>%</small>`)}
-        ${tile('Indices', `${fmtN(ix.count)} <small>${d.idx ? `<span class="green">${counts.green}</span> · <span class="yellow">${counts.yellow}</span> · <span class="red">${counts.red}</span>${closed ? ` · ${closed} closed` : ''}` : 'health by index too large to list'}</small>`)}
-        ${tile('Documents', `${fmtN(ix.docs?.count)} <small>${fmtN(ix.docs?.deleted)} deleted</small>`)}
-        ${tile('Store size', `${fmtB(ix.store?.size_in_bytes)}`)}
-        ${tile('Segments', fmtN(ix.segments?.count))}
+        ${tile('Indices (cluster), health (pattern)', `${fmtN(ix.count)} <small>${d.idx ? `<span class="green">${counts.green}</span> · <span class="yellow">${counts.yellow}</span> · <span class="red">${counts.red}</span>${closed ? ` · ${closed} closed` : ''}` : 'health by index too large to list'}</small>`)}
+        ${tile('Documents (cluster)', `${fmtN(ix.docs?.count)} <small>${fmtN(ix.docs?.deleted)} deleted</small>`)}
+        ${tile('Store size (cluster)', `${fmtB(ix.store?.size_in_bytes)}`)}
+        ${tile('Segments (cluster)', fmtN(ix.segments?.count))}
         ${tile('JVM heap', `${fmtB(jvm.heap_used_in_bytes)} <small>/ ${fmtB(jvm.heap_max_in_bytes)}</small>`)}
         ${tile('Disk', `${fmtB((fs.total_in_bytes || 0) - (fs.available_in_bytes || 0))} <small>/ ${fmtB(fs.total_in_bytes)}</small>`)}
         ${tile('OS memory', `${mem.used_percent ?? '–'}<small>% of ${fmtB(mem.total_in_bytes)}</small>`)}
         ${tile('CPUs', fmtN(n.os?.available_processors))}
       </div>
+      <div class="muted">The tiles count the whole cluster; only the health counts under Indices follow the pattern <span class="mono">${esc(CONFIG.indices)}</span>.</div>
       <div class="muted">Versions: ${(n.versions || []).map(esc).join(', ')} · <a class="lnk" data-rest="/_cluster/health?level=indices">health by index</a> · <a class="lnk" data-rest="/_cluster/pending_tasks">pending tasks</a> · <a class="lnk" data-rest="/_cluster/allocation/explain">allocation explain</a></div>`;
   }
 
@@ -300,8 +310,8 @@
       { k: 'docs.deleted', label: 'Deleted', num: true, fmt: r => fmtN(r['docs.deleted']) },
       { k: 'store.size', label: 'Size', num: true, fmt: r => fmtB(r['store.size']) },
       { k: 'pri.store.size', label: 'Pri size', num: true, fmt: r => fmtB(r['pri.store.size']) },
-      { k: 'creation.date.string', label: 'Created', fmt: r => esc((r['creation.date.string'] || '').replace('T', ' ').replace(/\.\d+Z$/, 'Z')) },
-      { k: 'uuid', label: '', fmt: r => `<a class="lnk" data-docs="${esc(r.index)}">docs</a> · <a class="lnk" data-rest="/${esc(encodeURIComponent(r.index))}/_settings">settings</a> · <a class="lnk" data-rest="/${esc(encodeURIComponent(r.index))}/_mapping">mapping</a> · <a class="lnk" data-rest="/${esc(encodeURIComponent(r.index))}/_stats">stats</a> · <a class="lnk" data-rest="/_cat/shards/${esc(encodeURIComponent(r.index))}?v">shards</a>` },
+      { k: 'creation.date', label: 'Created', num: true, fmt: r => r['creation.date'] ? esc(new Date(+r['creation.date']).toISOString().replace('T', ' ').replace(/\.\d+Z$/, 'Z')) : '–' },
+      { k: 'links', label: '', fmt: r => `<a class="lnk" data-docs="${esc(r.index)}">docs</a> · <a class="lnk" data-rest="/${esc(encodeURIComponent(r.index))}/_settings">settings</a> · <a class="lnk" data-rest="/${esc(encodeURIComponent(r.index))}/_mapping">mapping</a> · <a class="lnk" data-rest="/${esc(encodeURIComponent(r.index))}/_stats">stats</a> · <a class="lnk" data-rest="/_cat/shards/${esc(encodeURIComponent(r.index))}?v">shards</a>` },
     ];
     if (!ui.sort.indices) ui.sort.indices = { k: 'index', dir: 1 };
     return `<div class="toolbar">
@@ -326,14 +336,15 @@
     }
     const idxNames = Object.keys(byIdx).sort();
     const unassigned = d.shards.filter(s => s.state === 'UNASSIGNED');
-    const nodeTot = {}; for (const s of d.shards) if (s.node) { const t = nodeTot[s.node] = nodeTot[s.node] || { n: 0, p: 0, b: 0 }; t.n++; if (s.prirep === 'p') t.p++; t.b += num(s.store) || 0; }
+    const srcOf = (s) => s.node ? String(s.node).split(' -> ')[0] : s.node;   // a relocating shard reads "src -> ip id dst": show it on its source
+    const nodeTot = {}; for (const s of d.shards) if (s.node) { const t = nodeTot[srcOf(s)] = nodeTot[srcOf(s)] || { n: 0, p: 0, b: 0 }; t.n++; if (s.prirep === 'p') t.p++; t.b += num(s.store) || 0; }
     const box = (s) => `<span class="sh ${esc(s.prirep)} ${esc(s.state)}" title="${esc(s.index)} [${esc(s.shard)}] ${s.prirep === 'p' ? 'primary' : 'replica'} · ${esc(s.state)}${s.store ? ' · ' + fmtB(s.store) : ''}${s.docs ? ' · ' + fmtN(s.docs) + ' docs' : ''}${s['unassigned.reason'] ? ' · ' + esc(s['unassigned.reason']) : ''}">${esc(s.shard)}</span>`;
     const hasUn = idxNames.some(i => byIdx[i].some(s => !s.node));
     const MAX = 400;
     const head = `<tr><th class="idx">Index (${idxNames.length})</th>${dataNodes.map(n => { const t = nodeTot[n] || { n: 0, p: 0, b: 0 }; return `<th>${esc(short(n))}<br><span class="muted">${t.n} sh · ${t.p} pri<br>${fmtB(t.b)}</span></th>`; }).join('')}${hasUn ? '<th class="red">Unassigned</th>' : ''}</tr>`;
     const body = idxNames.slice(0, MAX).map(i => {
       const sh = byIdx[i].sort((a, b) => a.shard - b.shard || (a.prirep < b.prirep ? -1 : 1));
-      return `<tr><td class="idx" title="${esc(i)}">${esc(i)}</td>${dataNodes.map(n => `<td>${sh.filter(s => s.node === n).map(box).join('')}</td>`).join('')}${hasUn ? `<td>${sh.filter(s => !s.node).map(box).join('')}</td>` : ''}</tr>`;
+      return `<tr><td class="idx" title="${esc(i)}">${esc(i)}</td>${dataNodes.map(n => `<td>${sh.filter(s => srcOf(s) === n).map(box).join('')}</td>`).join('')}${hasUn ? `<td>${sh.filter(s => !s.node).map(box).join('')}</td>` : ''}</tr>`;
     }).join('');
     return `<div class="toolbar">
         <input type="search" id="shFilter" placeholder="Filter index…" value="${esc(ui.shFilter)}" style="width:220px">
@@ -357,7 +368,7 @@
         <select id="rquick"><option value="">Examples…</option>${QUICK.map(q => `<option>${esc(q)}</option>`).join('')}</select></div>
       <div class="hist">${hist.map(h => `<a data-rest="${esc(h)}" title="${esc(h)}">${esc(h)}</a>`).join('')}</div>
       <div class="muted" id="rmeta">${restState.meta}</div>
-      <pre id="out">${restState.html || '<span class="jz">Type an API path and press Send (Enter). GET only: Krust refuses other methods from a widget.</span>'}</pre>
+      <pre id="out">${restState.html || '<span class="jz">Type an API path and press Send (Enter). GET only: Krust refuses other methods from a widget. A GET can still act on the cluster (_refresh, _flush, _cache/clear), so read a path before you send it.</span>'}</pre>
     </div>`;
   }
   function hl(json) {
@@ -394,7 +405,7 @@
   async function docsIndexList() {
     if (D.idxList[conn]) return D.idxList[conn];
     const [idx, al] = await Promise.all([
-      getJSON('/_cat/indices/' + PATTERN, { format: 'json', h: 'index' }),
+      getJSON('/_cat/indices/' + PATTERN, { format: 'json', expand_wildcards: 'all', h: 'index' }),
       getJSON('/_cat/aliases', { format: 'json', h: 'alias,index' }).catch(() => []),
     ]);
     const aliases = [...new Set(al.map(a => a.alias))].filter(n => !isSystem(n)).sort();

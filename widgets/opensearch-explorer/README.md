@@ -41,11 +41,12 @@ Through `krust_plugin__opensearch_operations__request`, GET only:
 - Any GET path you type in the REST tab.
 
 It reads documents, which can hold personal data, and any GET path, such as cluster settings:
-whoever sees the board sees them.
+whoever sees the board sees them. A GET can still act on the cluster (`_refresh`, `_flush`, `_cache/clear`), so the REST tab
+is not read-only; only the Documents tab is.
 
 ## Load
 
-- Overview, every 30 seconds while it is open: `/_cluster/health`, `/`, `/_cluster/stats` and
+- Overview (the tiles count the whole cluster; the index health counts follow `indices`), every 30 seconds while it is open: `/_cluster/health`, `/`, `/_cluster/stats` and
   `/_cat/indices`. Nodes, Indices and Shards: two `_cat` requests each, every 30 seconds while open.
 - Documents and REST send a request only when you search or press Send. A search asks for 10 to 100
   documents with `track_total_hits` and a 15-second timeout.

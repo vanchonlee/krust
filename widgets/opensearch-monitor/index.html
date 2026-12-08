@@ -272,7 +272,7 @@ const CONFIG = {
 
   // ---- fast poll: health, node stats, cluster-wide counters -------------------------------------
   let prev = null, prevNodes = null, paused = false, timer = null, inflight = false;
-  let health = null, nodes = [], rates = null, info = null, seriesBefore = '';
+  let healthStale = false, nodesStale = false, health = null, nodes = [], rates = null, info = null, seriesBefore = '';
   const errs = {};
   const showErr = () => { const m = Object.values(errs).join(' · '); $('error').textContent = m; $('dot').className = 'dot ' + (m ? 'bad' : paused ? 'paused' : 'live'); };
 
@@ -284,7 +284,7 @@ const CONFIG = {
       const [hr, nr, ar] = await Promise.allSettled([os('/_cluster/health'), os('/_nodes/stats/jvm,os,fs,indices,thread_pool,process', { filter_path: NODE_FILTER }, 'There are too many nodes for one answer.'), os('/_stats/indexing,search,get', { filter_path: ALL_FILTER, expand_wildcards: 'all' })]);
       const t = Date.now() / 1000;
       // Each read stands alone: when one fails, the others still show, and the failure is named.
-      if (hr.status === 'fulfilled') { health = hr.value; delete errs.health; } else errs.health = why(hr.reason);
+      if (hr.status === 'fulfilled') { health = hr.value; healthStale = false; delete errs.health; } else { errs.health = why(hr.reason); healthStale = true; }
       if (ar.status === 'fulfilled') {
         delete errs.rates;
         const all = ar.value;
@@ -294,13 +294,13 @@ const CONFIG = {
           const dt = t - prev.t, d = k => s[k] - prev[k];
           rates = { ix: d('ix') / dt, sr: d('sr') / dt, ft: d('ft') / dt, get: d('get') / dt, ixLat: d('ix') > 0 ? d('ixMs') / d('ix') : null, srLat: d('sr') > 0 ? d('srMs') / d('sr') : null };
           H.t.push(t); for (const k of ['ix', 'sr', 'ft', 'get']) H[k].push(rates[k]);
-        } else if (prev) { for (const k in H) H[k].length = 0; rates = null; }   // counters went back: indices deleted or nodes restarted
+        } else if (prev) rates = null;   // a counter went back (an index was deleted, a shard moved): skip this sample, keep the history, measure again from here
         prev = s;
       } else { errs.rates = why(ar.reason); rates = null; }
 
       // Nodes
       if (nr.status === 'fulfilled') {
-        delete errs.nodes;
+        delete errs.nodes; nodesStale = false;
         const ns = nr.value;
         const list = Object.entries(ns.nodes || {}).map(([id, n]) => {
           const fs = n.fs?.total || {}, p = prevNodes?.get(id);
@@ -326,7 +326,7 @@ const CONFIG = {
         R.t.push(t);
         for (const n of list) if (!R.series.has(n.name)) R.series.set(n.name, { heap: R.t.slice(0, -1).map(() => null), cpu: R.t.slice(0, -1).map(() => null) });
         for (const [name, sr] of R.series) { const n = list.find(x => x.name === name); sr.heap.push(n ? n.heap : null); sr.cpu.push(n ? n.cpu : null); }
-      } else { errs.nodes = why(nr.reason); prevNodes = null; }
+      } else { errs.nodes = why(nr.reason); prevNodes = null; nodesStale = true; }
       const cut = (arrs, tArr) => { while (tArr.length && tArr[0] < t - 900) arrs.forEach(x => x.shift()); };
       cut(Object.values(H), H.t);
       cut([R.t, ...[...R.series.values()].flatMap(x => [x.heap, x.cpu])], R.t);
@@ -348,7 +348,8 @@ const CONFIG = {
   function renderTop() {
     const h = health || {}, st = /^(green|yellow|red)$/.test(h.status) ? h.status : 'unknown';
     $('h-health').className = 'hero ' + st;
-    $('health').innerHTML = `<span class="c-${st}">${esc(st.toUpperCase())}</span>`;
+    $('health').innerHTML = `<span class="c-${st}">${esc(st.toUpperCase())}</span>${healthStale ? ' <small>stale</small>' : ''}`;
+    $('h-health').style.opacity = healthStale ? .55 : '';
     $('health-nodes').textContent = fin(h.number_of_nodes) != null ? `${int(h.number_of_nodes)} node${+h.number_of_nodes === 1 ? '' : 's'}` : '';
     const total = (fin(h.active_shards) || 0) + (fin(h.unassigned_shards) || 0) + (fin(h.initializing_shards) || 0) + (fin(h.relocating_shards) || 0);
     const bits = [`${int(h.active_shards)}/${int(total)} shards`];
@@ -365,7 +366,7 @@ const CONFIG = {
     $('ix-peak').textContent = pi != null ? 'peak ' + num(pi) : '';
     $('sr-peak').textContent = ps != null ? 'peak ' + num(ps) : '';
     const n0 = nodes[0];
-    $('sub').textContent = [conn, h.cluster_name, info ? 'OpenSearch ' + info : null, n0 && nodes.length === 1 ? n0.name : null].filter(Boolean).join(' · ');
+    $('sub').textContent = [conn, h.cluster_name, info, n0 && nodes.length === 1 ? n0.name : null].filter(Boolean).join(' · ');
     report();
   }
 
@@ -375,6 +376,7 @@ const CONFIG = {
     return `<span class="meter"><span class="${cls(v, w, c)}" style="width:${Math.min(100, Math.max(0, v || 0))}%"></span>${m}</span>`;
   }
   function renderNodes() {
+    $('nodes').style.opacity = nodesStale ? .55 : ''; $('nodes').title = nodesStale ? 'Stale: the last read of node stats failed' : '';
     if (!nodes.length) { $('nodes').innerHTML = '<div class="empty">No nodes.</div>'; return; }
     const ROLE = { cluster_manager: 'CM', master: 'CM', data: 'D', ingest: 'I', remote_cluster_client: 'R', ml: 'ML', search: 'S', warm: 'W' };
     let html = `<table><thead><tr><th>Node</th><th>Roles</th><th>Heap</th><th class="n" title="Cores used by the OpenSearch process, of the processors it may use">CPU cores</th><th class="n" title="1-minute load average of the host the pod runs on">Host load</th><th class="n" title="Memory used on the host or container, as the JVM reports it">RAM</th><th>Disk</th><th class="n">Docs</th><th class="n" title="Young GCs per minute; old GCs since the widget opened">GC</th><th class="n" title="Write thread pool: active / queued · rejected since the node started">Write</th><th class="n" title="Search thread pool: active / queued · rejected since the node started">Search</th></tr></thead><tbody>`;
@@ -407,7 +409,7 @@ const CONFIG = {
     idxBusy = true;
     try {
       const [catR, stR] = await Promise.allSettled([
-        os(`/_cat/indices/${PATTERN}`, { format: 'json', expand_wildcards: 'all', bytes: 'b', h: 'index,health,status,pri,rep,docs.count,docs.deleted,store.size,pri.store.size,creation.date' }, NARROW),
+        os(`/_cat/indices/${PATTERN}`, { format: 'json', expand_wildcards: 'all', bytes: 'b', h: 'index,health,status,pri,rep,docs.count,docs.deleted,store.size' }, NARROW),
         os(`/${PATTERN}/_stats/indexing,search`, { expand_wildcards: 'all', filter_path: 'indices.*.primaries.indexing.index_total,indices.*.total.search.query_total,indices.*.total.search.query_time_in_millis' }, NARROW),
       ]);
       if (catR.status === 'rejected') throw catR.reason;
@@ -417,7 +419,7 @@ const CONFIG = {
       const t = Date.now() / 1000, sx = st.indices || {}, cur = new Map();
       indices = (Array.isArray(cat) ? cat : []).map(r => {
         const name = r.index, s = sx[name] || {};
-        const c = { name, health: r.health || 'none', status: r.status, pri: +r.pri, rep: +r.rep, docs: r['docs.count'] == null ? null : +r['docs.count'], deleted: r['docs.deleted'] == null ? null : +r['docs.deleted'], size: r['store.size'] == null ? null : +r['store.size'], priSize: r['pri.store.size'] == null ? null : +r['pri.store.size'], created: +r['creation.date'] || null };
+        const c = { name, health: r.health || 'none', status: r.status, pri: +r.pri, rep: +r.rep, docs: r['docs.count'] == null ? null : +r['docs.count'], deleted: r['docs.deleted'] == null ? null : +r['docs.deleted'], size: r['store.size'] == null ? null : +r['store.size']};
         const ix = s.primaries?.indexing?.index_total, sq = s.total?.search?.query_total, sqMs = s.total?.search?.query_time_in_millis;
         cur.set(name, { ix, sq, sqMs });
         const p = idxPrev?.v.get(name);
@@ -434,7 +436,11 @@ const CONFIG = {
       idxPrev = stR.status === 'fulfilled' ? { t, v: cur } : null; idxAt = t;
       delete errs.idx;
       renderIndices();
-    } catch (e) { errs.idx = 'indices: ' + why(e); }
+      $('indices').style.opacity = '';
+    } catch (e) {
+      errs.idx = 'indices: ' + why(e);
+      if (!idxAt) $('indices').innerHTML = `<div class="empty">${esc(errs.idx)}</div>`; else $('indices').style.opacity = .55;   // keep the last table, marked stale
+    }
     finally { idxBusy = false; showErr(); }
   }
   setInterval(refreshIndices, secs(CONFIG.indexEvery, 10, 2) * 1000);
@@ -479,7 +485,7 @@ const CONFIG = {
     for (const c of rows) {
       const closed = c.status === 'close';
       const d = c.delta ? `<span class="delta ${c.delta > 0 ? 'up' : 'down'}">${c.delta > 0 ? '+' : ''}${int(c.delta)}</span>` : '';
-      html += `<tr data-i="${esc(c.name)}" class="${flash.has(c.name) ? 'flash' : ''}${selected === c.name ? ' sel' : ''}" title="${esc(c.name)}${c.created ? ' · created ' + new Date(c.created).toLocaleString() : ''}">
+      html += `<tr data-i="${esc(c.name)}" class="${flash.has(c.name) ? 'flash' : ''}${selected === c.name ? ' sel' : ''}" title="${esc(c.name)}">
         <td>${esc(c.name)}${closed ? ' <span class="muted">(closed)</span>' : ''}</td>
         <td><span class="hb ${esc(c.health)}"></span>${esc(c.health)}</td>
         <td class="n" title="${c.pri} primary × ${1 + c.rep} copies">${c.pri}<span class="muted">×${1 + c.rep}</span></td>
@@ -489,7 +495,7 @@ const CONFIG = {
         <td class="n">${c.ixRate == null ? '<span class="muted">–</span>' : num(c.ixRate)}</td>
         <td class="n">${c.srRate == null ? '<span class="muted">–</span>' : num(c.srRate)}</td>
         <td class="n">${c.srLat == null ? '<span class="muted">–</span>' : ms(c.srLat)}</td>
-        <td class="n" title="primaries ${bytes(c.priSize)}">${bytes(c.size)}</td>
+        <td class="n">${bytes(c.size)}</td>
         <td class="n ${c.deleted ? '' : 'muted'}">${int(c.deleted)}</td></tr>`;
     }
     const sc = $('indices').scrollTop;
@@ -527,7 +533,7 @@ const CONFIG = {
     const worstHeap = nodes.length ? Math.max(...nodes.map(n => n.heap || 0)) : null, worstDisk = nodes.length ? Math.max(...nodes.map(n => n.disk || 0)) : null;
     const notGreen = indices.filter(c => c.health === 'red' || c.health === 'yellow').map(c => `${quoted(c.name)} ${c.health}`);
     const st = /^(green|yellow|red)$/.test(h.status) ? h.status : '?', n = v => Number.isFinite(+v) && v !== null ? int(+v) : '?';
-    krust.report({ text: `OpenSearch cluster ${quoted(h.cluster_name || '?')} (connection ${quoted(conn)}): ${st}, ${n(h.number_of_nodes)} node(s), ${n(h.active_shards)} shards active, ${n(h.unassigned_shards ?? 0)} unassigned; ` +
+    krust.report({ text: `${/^Elasticsearch/.test(info || '') ? 'Elasticsearch' : 'OpenSearch'} cluster ${quoted(h.cluster_name || '?')} (connection ${quoted(conn)}): ${st}, ${n(h.number_of_nodes)} node(s), ${n(h.active_shards)} shards active, ${n(h.unassigned_shards ?? 0)} unassigned; ` +
       `${rates ? num(rates.ix) + ' index/s, ' + num(rates.sr) + ' search/s' : 'rates measuring'}; highest heap ${pct(worstHeap)}, highest disk ${pct(worstDisk)} (low watermark ${/^[\d.]+(%|[kmgtp]?b)?$/i.test(wm.low) ? wm.low : quoted(wm.low)}); ` +
       `${idxAt ? `${shown.length} indices matching ${quoted(CONFIG.indices)}, ${int(docs)} docs` : 'indices loading'}${notGreen.length ? '; not green: ' + notGreen.slice(0, 5).join(', ') : ''}` });
   }
@@ -546,7 +552,7 @@ const CONFIG = {
   krust.onThemeChange(() => { makeOps(); makeRes(); });
 
   $('every').value = ['2', '5', '10'].includes(String(CONFIG.every)) ? String(CONFIG.every) : '5';
-  os('/').then(r => { info = r?.version?.number || null; renderTop(); }).catch(() => {});   // the version is extra
+  os('/').then(r => { const v = r?.version; info = v?.number ? (v.distribution ? (v.distribution === 'opensearch' ? 'OpenSearch' : v.distribution) : 'Elasticsearch') + ' ' + v.number : null; renderTop(); }).catch(() => {});   // the version is extra
   await Promise.all([readSettings(), readProcs()]);
   setInterval(() => { readSettings(); readProcs(); }, secs(CONFIG.settingsEvery, 300, 30) * 1000);
   poll();

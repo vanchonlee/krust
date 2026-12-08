@@ -58,7 +58,7 @@ It reads index names, sizes and counters, not documents.
 
 ## Load
 
-- Every 5 seconds while the board is shown: `_cluster/health`, `_nodes/stats` and `_stats`, so 36
+- Every 5 seconds (the page polls until you pause it, whether or not it is on screen): `_cluster/health`, `_nodes/stats` and `_stats`, so 36
   requests a minute. At 2 seconds, 90.
 - Every 10 seconds: `_cat/indices` and `_stats` for the pattern, 12 requests a minute.
 - Every 5 minutes: `_cluster/settings` and `_nodes/os`.
