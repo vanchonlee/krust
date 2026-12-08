@@ -230,12 +230,13 @@ const CONFIG = {
   const cap = expr => `topk(${Math.max(1, Math.floor(+CONFIG.maxIssues) || 50)}, ${expr})`;
   const ISSUES = [
     tag('restarts', cap(`sum by (namespace, pod) (increase(kube_pod_container_status_restarts_total[${W}])) >= 1`)),
-    tag('waiting', cap('sum by (namespace, pod, reason) (kube_pod_container_status_waiting_reason{reason!="ContainerCreating"}) > 0')),
+    tag('waiting', cap('sum by (namespace, pod, reason) (kube_pod_container_status_waiting_reason{reason!~"ContainerCreating|PodInitializing"}) > 0')),
     tag('oom', cap('sum by (namespace, pod) (kube_pod_container_status_last_terminated_reason{reason="OOMKilled"}) > 0')),
     tag('phase', cap('sum by (namespace, pod, phase) (kube_pod_status_phase{phase=~"Pending|Failed|Unknown"}) > 0')),
     tag('deploy', cap('sum by (namespace, deployment) (kube_deployment_spec_replicas - kube_deployment_status_replicas_available) > 0')),
     tag('sts', cap('sum by (namespace, statefulset) (kube_statefulset_replicas - kube_statefulset_status_replicas_ready) > 0')),
-    tag('job', cap('sum by (namespace, job_name) (kube_job_status_failed) > 0')),
+    // Failed pods of a job that later succeeded do not count.
+    tag('job', cap('sum by (namespace, job_name) (kube_job_status_failed) > 0 unless on (namespace, job_name) (kube_job_status_succeeded > 0)')),
     tag('throttle', cap(`(sum by (namespace, pod) (rate(container_cpu_cfs_throttled_periods_total{${C}}[5m])) / sum by (namespace, pod) (rate(container_cpu_cfs_periods_total{${C}}[5m]))) > ${+CONFIG.throttle || 0.25}`)),
   ].join(' or ');
   // kind: our words; reason: a value from the cluster, quoted when reported.
@@ -262,11 +263,13 @@ const CONFIG = {
 
   // ---- top pods: CPU, and the memory and requests of those pods only ------------------------------------
   const TOPCPU = `topk(${Math.max(1, Math.floor(+CONFIG.topPods) || 10)}, sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{${C}}[5m])))`;
+  // A pod's request or limit is shown only when every container has one (else the sum is part of the pod's).
+  const ALL = m => `count by (namespace, pod) (kube_pod_container_resource_${m}{resource="${m === 'limits' ? 'memory' : 'cpu'}"}) >= on (namespace, pod) count by (namespace, pod) (kube_pod_container_info)`;
   const TOP = [
     tag('cpu', TOPCPU),
     tag('mem', `sum by (namespace, pod) (container_memory_working_set_bytes{${C}}) and on (namespace, pod) ${TOPCPU}`),
-    tag('req', `sum by (namespace, pod) (kube_pod_container_resource_requests{resource="cpu"}) and on (namespace, pod) ${TOPCPU}`),
-    tag('lim', `sum by (namespace, pod) (kube_pod_container_resource_limits{resource="memory"}) and on (namespace, pod) ${TOPCPU}`),
+    tag('req', `sum by (namespace, pod) (kube_pod_container_resource_requests{resource="cpu"}) and on (namespace, pod) (${ALL('requests')}) and on (namespace, pod) ${TOPCPU}`),
+    tag('lim', `sum by (namespace, pod) (kube_pod_container_resource_limits{resource="memory"}) and on (namespace, pod) (${ALL('limits')}) and on (namespace, pod) ${TOPCPU}`),
   ].join(' or ');
   watch('top pods', TOP, m => {
     const key = x => x.metric.namespace + '/' + x.metric.pod;

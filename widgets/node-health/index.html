@@ -90,7 +90,7 @@ const CONFIG = {
   // not node names (an address such as 192.0.2.15:9100), the widget matches them to kube-state-metrics' nodes
   // through node_uname_info and kube_node_info.
   nodeLabel: 'node',
-  rate: '2m',             // rate window for CPU
+  rate: '5m',             // rate window for CPU (at least 4 scrapes)
   refresh: '15s',
   warn: 75, crit: 90,     // % thresholds for colouring
   ...((window.krust && krust.config) || {}),
@@ -163,6 +163,7 @@ const CONFIG = {
 
   function render() {
     canon = makeCanon();
+    const hasKsm = !!(D.cond && D.cond.length);   // kube-state-metrics answers: no condition series means none to judge by
     const key = `${(D.kinfo || []).length}/${(D.uname || []).length}`;
     if (key !== canonKey) { canonKey = key; Object.values(charts).forEach(draw); }
     const cpu = byNode('cpu'), nc = byNode('cores'), mu = byNode('memUsed'), mt = byNode('memTot'), load = byNode('load'), pods = byNode('pods', 'node');
@@ -181,13 +182,13 @@ const CONFIG = {
       const cs = conds.get(n) || [];
       const ready = cs.includes('Ready');
       const pressure = cs.filter(x => x !== 'Ready');
-      if (!ready && D.cond) notReady++;
+      if (!ready && hasKsm) notReady++;
       if (c != null && cn) { sumCU += c / 100 * cn; sumC += cn; }
       if (m != null && t) { sumMU += m; sumMT += t; }
       const score = Math.max(c ?? 0, mp ?? 0);
       if (!hot || score > hot.score) hot = { n, score, what: (c ?? 0) >= (mp ?? 0) ? 'CPU' : 'memory' };
       const pills = [
-        D.cond ? `<span class="pill ${ready ? 'ok' : 'bad'}">${ready ? 'Ready' : 'Not ready'}</span>` : '',
+        hasKsm ? `<span class="pill ${ready ? 'ok' : 'bad'}">${ready ? 'Ready' : 'Not ready'}</span>` : '',
         ...pressure.map(p => `<span class="pill warn" title="${esc(p)}">${esc(p.replace('Pressure', ' pressure').replace('NetworkUnavailable', 'No network'))}</span>`),
         unsched.has(n) ? '<span class="pill mute">Cordoned</span>' : '',
       ].join('');
@@ -205,7 +206,7 @@ const CONFIG = {
 
     const cpuAll = sumC ? 100 * sumCU / sumC : null, memAll = sumMT ? 100 * sumMU / sumMT : null;
     $('t-nodes').textContent = names.length || '–';
-    $('t-nodes-d').textContent = D.cond ? (notReady ? `${notReady} not ready` : 'all ready') : '';
+    $('t-nodes-d').textContent = hasKsm ? (notReady ? `${notReady} not ready` : 'all ready') : '';
     $('t-nodes-d').style.color = notReady ? '#ff8a84' : '';
     $('t-cpu').textContent = pct(cpuAll); $('t-cpu').style.color = level(cpuAll ?? 0) || '';
     $('t-cpu-d').textContent = sumC ? `${cores(sumCU)} of ${sumC} cores` : '';
@@ -214,7 +215,7 @@ const CONFIG = {
     $('t-hot').textContent = hot ? hot.n : '–';
     $('t-hot-d').textContent = hot ? `${pct(hot.score)} ${hot.what}` : '';
     $('sub').textContent = `${names.length} node${names.length === 1 ? '' : 's'} · every ${CONFIG.refresh}`;
-    krust.report({ text: `${names.length} node${names.length === 1 ? '' : 's'}${D.cond ? `, ${notReady ? notReady + ' not ready' : 'all ready'}` : ''}. CPU ${pct(cpuAll)} (${cores(sumCU)}/${sumC} cores), memory ${pct(memAll)} (${gib(sumMU)}/${gib(sumMT)} GiB). ` +
+    krust.report({ text: `${names.length} node${names.length === 1 ? '' : 's'}${hasKsm ? `, ${notReady ? notReady + ' not ready' : 'all ready'}` : ''}. CPU ${pct(cpuAll)} (${cores(sumCU)}/${sumC} cores), memory ${pct(memAll)} (${gib(sumMU)}/${gib(sumMT)} GiB). ` +
       names.map(n => { const c = cpu.get(n), m = mu.get(n), t = mt.get(n); return `${quoted(n)}: CPU ${pct(c)}, mem ${pct(m != null && t ? 100 * m / t : null)}`; }).join('; ') });
     syncCharts();
   }

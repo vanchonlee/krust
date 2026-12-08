@@ -47,7 +47,9 @@ const CONFIG = {
   // The filesystems counted as Disk: each node's root filesystem.
   fsFilter: 'fstype!~"tmpfs|overlay|squashfs|nsfs|vfat",mountpoint="/"',
   // The network devices counted: physical ones, not loopback, bridges or the CNI's virtual devices.
-  netFilter: 'device!~"lo|veth.*|cni.*|flannel.*|docker.*|cali.*|tunl.*|vxlan.*|kube-ipvs.*|cilium.*|lxc.*"',
+  netFilter: 'device!~"lo|veth.*|cni.*|flannel.*|docker.*|cali.*|tunl.*|vxlan.*|kube-ipvs.*|cilium.*|lxc.*|eni.*|br-.*"',
+  // The disks counted in Disk I/O: whole devices, not device-mapper, RAID or loop devices stacked on them.
+  diskFilter: 'device!~"dm-.*|md.*|loop.*|sr.*|ram.*"',
   range: 3600, step: 60, // seconds of history in the charts, and between their points
   refresh: '30s',
   ...((window.krust && krust.config) || {}),
@@ -57,10 +59,10 @@ const CONFIG = {
   await krust.ready;
   const $ = id => document.getElementById(id);
   const T = () => krust.theme;
-  const target = CONFIG.prometheus, F = CONFIG.fsFilter, NET = CONFIG.netFilter;
+  const target = CONFIG.prometheus, F = CONFIG.fsFilter, NET = CONFIG.netFilter, DISK = CONFIG.diskFilter;
   const bytes = v => { if (v == null || isNaN(v)) return '–'; const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB']; let i = 0; while (Math.abs(v) >= 1024 && i < u.length - 1) { v /= 1024; i++; } return (i ? v.toFixed(v < 10 ? 1 : 0) : Math.round(v)) + ' ' + u[i]; };
   const rate = v => v == null || isNaN(v) ? '–' : bytes(v) + '/s';
-  const pct = v => v == null || isNaN(v) ? '–' : v.toFixed(1) + '%';
+  const pct = v => v == null || isNaN(v) ? '–' : Math.max(0, v).toFixed(1) + '%';
   const pct0 = v => v == null || isNaN(v) ? '–' : Math.round(v) + '%';
   const errs = {};
   const showErr = () => { const m = Object.values(errs).join(' · '); $('error').textContent = m; $('dot').className = 'dot' + (m ? ' bad' : ''); };
@@ -86,7 +88,7 @@ const CONFIG = {
   const CARDS = {
     cpu: { fmt: pct0, yRange: [0, 100], lines: [['used', '100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m])))'], ['iowait', '100 * avg(rate(node_cpu_seconds_total{mode="iowait"}[5m]))']] },
     mem: { fmt: bytes, lines: [['used', 'sum(node_memory_MemTotal_bytes) - sum(node_memory_MemAvailable_bytes)'], ['total', 'sum(node_memory_MemTotal_bytes)']] },
-    disk: { fmt: rate, lines: [['read', 'sum(rate(node_disk_read_bytes_total[5m]))'], ['write', 'sum(rate(node_disk_written_bytes_total[5m]))']] },
+    disk: { fmt: rate, lines: [['read', `sum(rate(node_disk_read_bytes_total{${DISK}}[5m]))`], ['write', `sum(rate(node_disk_written_bytes_total{${DISK}}[5m]))`]] },
     net: { fmt: rate, lines: [['rx', `sum(rate(node_network_receive_bytes_total{${NET}}[5m]))`], ['tx', `sum(rate(node_network_transmit_bytes_total{${NET}}[5m]))`]] },
   };
   const BYTE_INCRS = []; for (let k = 0; k < 6; k++) for (const m of [1, 2, 5, 10, 20, 50, 100, 200, 500]) BYTE_INCRS.push(m * 1024 ** k);

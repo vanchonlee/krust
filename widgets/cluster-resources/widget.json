@@ -5,7 +5,8 @@
   "params": {
     "prometheus": { "type": "prometheus", "label": "Prometheus", "default": null },
     "fsFilter": { "type": "string", "label": "Filesystems counted as Disk (label matchers)", "default": "fstype!~\"tmpfs|overlay|squashfs|nsfs|vfat\",mountpoint=\"/\"" },
-    "netFilter": { "type": "string", "label": "Network devices counted (label matchers)", "default": "device!~\"lo|veth.*|cni.*|flannel.*|docker.*|cali.*|tunl.*|vxlan.*|kube-ipvs.*|cilium.*|lxc.*\"" }
+    "netFilter": { "type": "string", "label": "Network devices counted (label matchers)", "default": "device!~\"lo|veth.*|cni.*|flannel.*|docker.*|cali.*|tunl.*|vxlan.*|kube-ipvs.*|cilium.*|lxc.*|eni.*|br-.*\"" },
+    "diskFilter": { "type": "string", "label": "Disks counted in Disk I/O (label matchers)", "default": "device!~\"dm-.*|md.*|loop.*|sr.*|ram.*\"" }
   },
   "reads": {
     "prometheus": [

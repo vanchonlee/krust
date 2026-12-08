@@ -5,7 +5,7 @@
 - The whole cluster's CPU, memory, disk and network, each as one total over the last hour:
   CPU used and in iowait, memory used of the total, disk read and write with how full the nodes' root
   filesystems are, and network received and sent.
-- The number of nodes and cores, and the peak of the hour.
+- The number of nodes and cores, and the peak of the hour for CPU and network received.
 
 It shows the machines as one, from node-exporter. Node health shows each node apart, against what
 pods request; Kubernetes overview shows workloads (pods, deployments, issues) from kube-state-metrics
@@ -24,7 +24,8 @@ it says that under Disk and still draws read and write.
 |---|---|---|
 | `prometheus` | the cluster's Prometheus in Krust Settings | Where Prometheus is |
 | `fsFilter` | `fstype!~"tmpfs\|overlay\|squashfs\|nsfs\|vfat",mountpoint="/"` | Label matchers of the filesystems counted as Disk |
-| `netFilter` | `device!~"lo\|veth.*\|cni.*\|flannel.*\|docker.*\|cali.*\|tunl.*\|vxlan.*\|kube-ipvs.*\|cilium.*\|lxc.*"` | Label matchers of the network devices counted |
+| `netFilter` | `device!~"lo\|veth.*\|cni.*\|flannel.*\|docker.*\|cali.*\|tunl.*\|vxlan.*\|kube-ipvs.*\|cilium.*\|lxc.*\|eni.*\|br-.*"` | Label matchers of the network devices counted |
+| `diskFilter` | `device!~"dm-.*\|md.*\|loop.*\|sr.*\|ram.*"` | Label matchers of the disks counted in Disk I/O |
 
 ## Reads
 

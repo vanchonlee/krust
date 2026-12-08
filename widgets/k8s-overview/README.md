@@ -41,7 +41,7 @@ Prometheus only: `kube_node_info`, `kube_node_status_condition`, `kube_node_stat
 `kube_pod_container_status_last_terminated_reason`, `kube_deployment_spec_replicas`,
 `kube_deployment_status_replicas_available`, `kube_statefulset_replicas`,
 `kube_statefulset_status_replicas_ready`, `kube_daemonset_status_desired_number_scheduled`,
-`kube_daemonset_status_number_ready`, `kube_job_status_failed`, `kube_persistentvolumeclaim_status_phase`,
+`kube_daemonset_status_number_ready`, `kube_job_status_failed`, `kube_job_status_succeeded`, `kube_pod_container_info`, `kube_persistentvolumeclaim_status_phase`,
 `container_cpu_usage_seconds_total`, `container_memory_working_set_bytes`,
 `container_cpu_cfs_periods_total` and `container_cpu_cfs_throttled_periods_total`.
 
