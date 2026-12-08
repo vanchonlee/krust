@@ -41,7 +41,7 @@ Every number is the server's, across all its databases, and the board says so. D
 | `connection` | none | The MongoDB connection |
 | `prometheus` | the cluster's Prometheus in Krust Settings | Where Prometheus is |
 | `namespace` | none | The namespace of the server's pods |
-| `pod` | `mongodb-[a-z0-9]+(-[a-z0-9]+)?` | Its pods' names, a regular expression |
+| `pod` | `mongodb-[0-9]+\|mongodb-[a-z0-9]{8,10}-[a-z0-9]{5}` | Its pods' names, a regular expression |
 | `pvc` | `.*mongodb.*` | Its data volumes' PersistentVolumeClaims, a regular expression |
 | `every` | 5 | Seconds between polls: 2, 5, 10 or 30 |
 | `window` | 900 | Seconds of chart history: 300, 900 or 1800 |

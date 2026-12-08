@@ -167,7 +167,7 @@ const CONFIG = {
       scales: { x: { time: true, range: () => [lastT - +$('win').value, lastT] }, y: { range: (u, mn, mx) => [0, Math.max(2, (mx || 0) * 1.2)] } },
       axes: [{ ...ax, space: 80, values: (u, v) => v.map(t => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })) }, { ...ax, size: 40, values: (u, v) => v.map(num) }],
       series: [{}, ...TYPES.map(([k, c]) => ({ label: k, stroke: col(c), width: 1.6, points: { show: false }, show: !hidden.has(k) }))],
-      hooks: { setCursor: [u => { const i = u.cursor.idx; $('hv').textContent = i == null || u.data[0][i] == null ? '' : new Date(u.data[0][i] * 1000).toLocaleTimeString() + ' · ' + TYPES.map(([k], j) => [k, u.data[j + 1][i]]).filter(([k, v]) => v && !hidden.has(k)).map(([k, v]) => `${k} ${num(v)}`).join(' · ') || 'idle'; }] },
+      hooks: { setCursor: [u => { const i = u.cursor.idx; $('hv').textContent = i == null || u.data[0][i] == null ? '' : new Date(u.data[0][i] * 1000).toLocaleTimeString() + ' · ' + (TYPES.map(([k], j) => [k, u.data[j + 1][i]]).filter(([k, v]) => v && !hidden.has(k)).map(([k, v]) => `${k} ${num(v)}`).join(' · ') || 'idle'); }] },
     }, [H.t, ...TYPES.map(([k]) => H[k])], $('chart'));
   }
   new ResizeObserver(() => plot && plot.setSize(sizeOf($('chart')))).observe($('chart'));
@@ -214,8 +214,8 @@ const CONFIG = {
         const lat = k => { const a = N(s.lat?.[k]?.ops) - N(prev.lat?.[k]?.ops), b = N(s.lat?.[k]?.latency) - N(prev.lat?.[k]?.latency); return a > 0 ? b / a / 1000 : null; };
         const lr = lat('reads'), lw = lat('writes'), lc = lat('commands');
         $('lat').textContent = lr != null ? ms(lr) : lw != null ? ms(lw) : '–';
-        $('lat-d').textContent = `reads ${ms(lr)} · writes ${ms(lw)} · cmds ${ms(lc)}`;
-      } else if (prev) { for (const k in H) H[k].length = 0; }   // counters went back: server restarted
+        $('lat-d').textContent = `reads ${ms(lr)} · writes ${ms(lw)} · cmds ${ms(lc)} (includes this widget's own)`;
+      } else if (prev) { for (const k in H) H[k].length = 0; topPrev = null; nsRates = new Map(); }   // counters went back: server restarted, and top's with them
       while (H.t.length && H.t[0] < t - 900) for (const k in H) H[k].shift();
       prev = s; lastT = t;
 
@@ -226,7 +226,7 @@ const CONFIG = {
         for (const [ns, v] of Object.entries(tt)) {
           if (ns === 'note' || !topPrev.v[ns]) continue;
           const p = topPrev.v[ns], d = k => (N(v[k]?.count) || 0) - (N(p[k]?.count) || 0), dtm = k => (N(v[k]?.time) || 0) - (N(p[k]?.time) || 0);
-          const reads = d('queries') + d('getmore'), writes = d('insert') + d('update') + d('remove');
+          const reads = Math.max(0, d('queries') + d('getmore')), writes = Math.max(0, d('insert') + d('update') + d('remove'));
           const total = Math.max(0, d('total') - (ownNs.get(ns) || 0)), cmds = Math.max(0, d('commands') - (ownNs.get(ns) || 0));
           nsRates.set(ns, { total: total / dt, reads: reads / dt, writes: writes / dt, cmds: cmds / dt, lat: d('total') > 0 ? dtm('total') / d('total') / 1000 : null });
         }
@@ -251,7 +251,7 @@ const CONFIG = {
   function schedule() { clearTimeout(timer); if (!paused) timer = setTimeout(poll, +$('every').value * 1000); }
 
   // ---- collections ----------------------------------------------------------------------------
-  let colls = [];                   // [{ ns, db, name, count, size, storage, avg, nidx, idxSize, type }]
+  let capInfo = null, colls = [];                   // [{ ns, db, name, count, size, storage, avg, nidx, idxSize, type }]
   const hist = new Map();           // ns -> [[t, count], ...]
   let collAt = 0, collBusy = false, flashNs = new Set();
   async function refreshCollections() {
@@ -259,32 +259,42 @@ const CONFIG = {
     collBusy = true;
     try {
       const dbs = (await mongo({ listDatabases: 1, nameOnly: true }, 'admin')).reply.databases.map(d => d.name).filter(d => $('sysdb').checked || !SYSDB.has(d));
-      const out = [];
+      const out = [], failed = [];
       for (const db of dbs) {
-        const cl = (await mongo({ listCollections: 1, nameOnly: true, authorizedCollections: true }, db)).documents || [];
-        for (const c of cl) if ((c.type ?? 'collection') === 'collection' || c.type === 'timeseries') out.push({ db, name: c.name, type: c.type || 'collection', ns: db + '.' + c.name });
-        for (const c of cl) if (c.type === 'view') out.push({ db, name: c.name, type: 'view', ns: db + '.' + c.name });
+        try {
+          const cl = (await mongo({ listCollections: 1, nameOnly: true, authorizedCollections: true }, db)).documents || [];
+          for (const c of cl) if ((c.type ?? 'collection') === 'collection' || c.type === 'timeseries') out.push({ db, name: c.name, type: c.type || 'collection', ns: db + '.' + c.name });
+          for (const c of cl) if (c.type === 'view') out.push({ db, name: c.name, type: 'view', ns: db + '.' + c.name });
+        } catch (e) { failed.push(`${db}: ${(e && (e.message || e.code)) || e}`); }
       }
-      const measured = out.filter(c => c.type !== 'view').slice(0, CONFIG.maxCollections);
+      const real = out.filter(c => c.type !== 'view'), measured = real.slice(0, +CONFIG.maxCollections || 100);
+      capInfo = { n: measured.length, m: real.length };
       const t = Date.now() / 1000;
       // A few at a time, so a database with many collections doesn't burst.
       for (let i = 0; i < measured.length; i += 6) {
         await Promise.all(measured.slice(i, i + 6).map(async c => {
           try {
             ownNs.set(c.ns, (ownNs.get(c.ns) || 0) + 1);
-            const d = (await mongo({ aggregate: c.name, pipeline: [{ $collStats: { storageStats: {} } }, { $project: { 'storageStats.count': 1, 'storageStats.size': 1, 'storageStats.avgObjSize': 1, 'storageStats.storageSize': 1, 'storageStats.nindexes': 1, 'storageStats.totalIndexSize': 1, 'storageStats.capped': 1 } }], cursor: {} }, c.db)).documents?.[0]?.storageStats || {};
-            c.count = N(d.count); c.size = N(d.size); c.storage = N(d.storageSize); c.avg = N(d.avgObjSize); c.nidx = N(d.nindexes); c.idxSize = N(d.totalIndexSize); c.capped = d.capped;
-            const h = hist.get(c.ns) || [];
-            if (h.length && h[h.length - 1][1] !== c.count) flashNs.add(c.ns);
-            h.push([t, c.count]); while (h.length > CONFIG.sparkPoints) h.shift();
-            hist.set(c.ns, h);
+            // A mongos answers with one document per shard: add them up.
+            const sd = (await mongo({ aggregate: c.name, pipeline: [{ $collStats: { storageStats: {} } }, { $project: { 'storageStats.count': 1, 'storageStats.size': 1, 'storageStats.avgObjSize': 1, 'storageStats.storageSize': 1, 'storageStats.nindexes': 1, 'storageStats.totalIndexSize': 1, 'storageStats.capped': 1 } }], cursor: {} }, c.db)).documents || [];
+            const sum = k => { let a = null; for (const x of sd) { const v = N(x.storageStats?.[k]); if (v != null && !isNaN(v)) a = (a || 0) + v; } return a; };
+            c.count = sum('count'); c.size = sum('size'); c.storage = sum('storageSize'); c.idxSize = sum('totalIndexSize');
+            c.avg = sd.length === 1 ? N(sd[0].storageStats?.avgObjSize) : c.count > 0 && c.size != null ? c.size / c.count : null;
+            c.nidx = sd.reduce((a, x) => Math.max(a, N(x.storageStats?.nindexes) || 0), 0) || null; c.capped = sd.some(x => x.storageStats?.capped);
+            if (c.count != null) {   // a time-series collection has no count: no history for it
+              const h = hist.get(c.ns) || [];
+              if (h.length && h[h.length - 1][1] !== c.count) flashNs.add(c.ns);
+              h.push([t, c.count]); while (h.length > CONFIG.sparkPoints) h.shift();
+              hist.set(c.ns, h);
+            }
           } catch (e) { c.err = (e && e.message) || String(e); }
         }));
       }
       colls = out; collAt = t;
-      delete errs.coll;
+      if (failed.length) errs.coll = `collections of ${failed.length} database${failed.length === 1 ? '' : 's'} not read (${failed[0]})`; else delete errs.coll;
+      showErr();
       renderTable();
-    } catch (e) { errs.coll = 'collections: ' + ((e && (e.message || e.code)) || e); showErr(); }
+    } catch (e) { errs.coll = 'collections: ' + ((e && (e.message || e.code)) || e); showErr(); renderTable(); }
     finally { collBusy = false; }
   }
   setInterval(refreshCollections, CONFIG.collEvery * 1000);
@@ -322,9 +332,9 @@ const CONFIG = {
     const allRate = real.reduce((a, c) => a + (rowData(c).rate || 0), 0);
     $('docs-d').innerHTML = colls.length ? `${bytes(totalSize)} data · <span class="${allRate > 0 ? 'up' : allRate < 0 ? 'down' : ''}">${allRate > 0 ? '+' : ''}${num(allRate)}/min</span>` : '';
     $('colls').textContent = colls.length ? real.length : '–';
-    $('colls-d').textContent = colls.length ? `in ${dbs.size} database${dbs.size === 1 ? '' : 's'}${colls.length > real.length ? ` · ${colls.length - real.length} views` : ''}` : '';
+    $('colls-d').textContent = colls.length ? `in ${dbs.size} database${dbs.size === 1 ? '' : 's'}${colls.length > real.length ? ` · ${colls.length - real.length} views` : ''}${capInfo && capInfo.m > capInfo.n ? ` · ${capInfo.n} of ${capInfo.m} measured` : ''}` : '';
     $('c-sub').textContent = (collAt ? `counts every ${CONFIG.collEvery}s · updated ${new Date(collAt * 1000).toLocaleTimeString()}` : '') + (topNote ? ` · ${topNote}` : '');
-    if (!colls.length) { $('tbody').innerHTML = `<div class="empty">${collAt ? 'No collections.' : 'Loading collections…'}</div>`; return; }
+    if (!colls.length) { $('tbody').innerHTML = `<div class="empty">${errs.coll ? esc(errs.coll) : collAt ? 'No collections.' : 'Loading collections…'}</div>`; return; }
     const maxDocs = Math.max(1, ...rows.map(c => c.count || 0));
     let html = `<table><thead><tr>${COLS.map(([k, l, cls]) => `<th data-k="${k}" class="${cls}${sortKey === k ? ' sorted' + (sortAsc ? ' asc' : '') : ''}">${l}</th>`).join('')}</tr></thead><tbody>`;
     for (const c of rows) {

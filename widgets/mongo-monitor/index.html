@@ -92,8 +92,8 @@ const CONFIG = {
   // or { endpoint }. null: the cluster's Prometheus from Krust Settings.
   prometheus: null,
   namespace: 'widget-lab',                 // the server's namespace, for the pod tiles
-  pod: 'mongodb-[a-z0-9]+(-[a-z0-9]+)?',   // its pods' names, a regular expression (a Deployment's or a StatefulSet's)
-  pvc: 'mongodb-data',                     // its data volumes' PersistentVolumeClaims, a regular expression
+  pod: 'mongodb-[0-9]+|mongodb-[a-z0-9]{8,10}-[a-z0-9]{5}',   // its pods' names, a regular expression (a StatefulSet's, or a Deployment named mongodb; not mongodb-exporter's)
+  pvc: '.*mongodb.*',                      // its data volumes' PersistentVolumeClaims, a regular expression
   every: 5,               // seconds between polls: 2, 5, 10 or 30
   window: 900,            // seconds of chart history: 300, 900 or 1800
   wtEvery: 3,             // include serverStatus's large wiredTiger section every Nth poll
@@ -177,7 +177,7 @@ const CONFIG = {
   // ---- polling ----
   // serverStatus without the sections this widget does not draw; wiredTiger (about 55 KB) only every wtEvery-th poll.
   const EXCLUDE = { repl: 0, locks: 0, tcmalloc: 0, logicalSessionRecordCache: 0, security: 0, electionMetrics: 0, indexBuilds: 0, readConcernCounters: 0, indexStats: 0, catalogStats: 0, collectionCatalog: 0, fle: 0, querySettings: 0, transactions: 0, twoPhaseCommitCoordinator: 0, flowControl: 0, oplogTruncation: 0 };
-  let prev = null, paused = false, timer = null, gen = 0, polls = 0, wt = null, allUsers = true, diskAt = 0, fs = null, last = null;
+  let prev = null, paused = false, timer = null, gen = 0, polls = 0, wt = null, allUsers = true, allAt = 0, diskAt = 0, fs = null, last = null;
   $('wt-every').textContent = wtEvery > 1 ? `whole server · read every ${wtEvery} polls` : 'whole server';
 
   async function tick(myGen) {
@@ -194,13 +194,20 @@ const CONFIG = {
       $('sub').textContent = `${conn} · MongoDB ${s.version} · ${ss.node || ''} · up ${dur(N(s.uptime))} · ${Math.round(performance.now() - t0)} ms/poll`;
       let ops = null;
       try {
-        ops = (await mongo({ aggregate: 1, pipeline: [{ $currentOp: { allUsers, idleConnections: false } },
-          { $project: { opid: 1, op: 1, ns: 1, secs_running: 1, microsecs_running: 1, client: 1, appName: 1, desc: 1, command: 1, waitingForLock: 1, planSummary: 1 } }, { $limit: 100 }], cursor: {} }, 'admin')).documents || [];
+        // Longest first, before the limit, so the 100 kept are the longest. Without inprog, try all users again every 10 minutes.
+        if (!allUsers && Date.now() - allAt > 600000) allUsers = true;
+        const currentOp = all => mongo({ aggregate: 1, pipeline: [{ $currentOp: { allUsers: all, idleConnections: false } }, { $sort: { microsecs_running: -1 } },
+          { $project: { opid: 1, op: 1, ns: 1, secs_running: 1, microsecs_running: 1, client: 1, appName: 1, desc: 1, command: 1, waitingForLock: 1, planSummary: 1 } }, { $limit: 100 }], cursor: {} }, 'admin').then(r => r.documents || []);
+        ops = await currentOp(allUsers);
         errors.ops = '';
       } catch (e) {
-        // Without the inprog privilege (clusterMonitor) a user sees only its own operations.
-        if (allUsers) { allUsers = false; errors.ops = `currentOp of all users: ${errMsg(e).split('\n')[0]}. Showing this user's operations only.`; }
-        else errors.ops = `currentOp: ${errMsg(e).split('\n')[0]}`;
+        // Without the inprog privilege (clusterMonitor) a user sees only its own operations. Only a refusal says so: any other error is shown and retried.
+        const denied = e && (e.code === 'forbidden' || /not authorized|unauthorized/i.test(e.message || ''));
+        if (allUsers && denied) {
+          allUsers = false; allAt = Date.now();
+          errors.ops = `currentOp of all users: ${errMsg(e).split('\n')[0]}. Showing this user's operations only.`;
+          try { ops = await currentOp(false); } catch (e2) { errors.ops = `currentOp: ${errMsg(e2).split('\n')[0]}`; }
+        } else errors.ops = `currentOp: ${errMsg(e).split('\n')[0]}`;
       }
       if (myGen !== gen) return;
       if (Date.now() - diskAt > (+CONFIG.diskEvery || 60) * 1000) {
@@ -242,8 +249,8 @@ const CONFIG = {
       H.bin.push(bi); H.bout.push(bo);
       const win = +$('win').value;
       while (H.t.length && H.t[0] < Date.now() / 1000 - win) for (const k in H) H[k].shift();
-      ratio = ret > 0 ? exam / ret : null;
-      set('s-scan', ratio == null ? (exam > 0 ? 'no returns' : 'idle') : num(ratio), ratio > 100 ? 'bad' : ratio > 10 ? 'warn' : ratio != null ? 'ok' : '');
+      ratio = ret > 0 && exam != null ? exam / ret : null;
+      set('s-scan', exam == null ? 'n/a' : ratio == null ? (exam > 0 ? 'no returns' : 'idle') : num(ratio), ratio > 100 ? 'bad' : ratio > 10 ? 'warn' : ratio != null ? 'ok' : '');
       det('d-scan', `${num(exam)} docs · ${num(keys)} keys examined/s · ${num(ret)} returned/s`);
       set('s-net', bytes(bi + bo) + '/s');
       det('d-net', `in ${bytes(bi)}/s · out ${bytes(bo)}/s`);
@@ -272,7 +279,7 @@ const CONFIG = {
         ? `<table><tr><th>opid</th><th>op</th><th>namespace</th><th class="n">running</th><th>client / app</th><th>plan</th><th>command</th></tr>${list.map(o => {
             const secs = (N(o.microsecs_running) || 0) / 1e6;
             const cmd = JSON.stringify(o.command || {}).slice(0, 400);
-            return `<tr><td>${esc(N(o.opid))}</td><td>${esc(o.op)}</td><td title="${esc(o.ns)}">${esc(o.ns)}</td><td class="n ${secs > 10 ? 'bad' : secs > 1 ? 'warn' : ''}">${dur(secs)}</td><td>${esc((o.appName ? o.appName + ' ' : '') + o.client)}</td><td class="${/COLLSCAN/.test(o.planSummary || '') ? 'warn' : ''}">${esc(o.planSummary || (o.waitingForLock ? 'waiting for lock' : ''))}</td><td title="${esc(cmd)}">${esc(cmd)}</td></tr>`;
+            return `<tr><td>${esc(o.opid)}</td><td>${esc(o.op)}</td><td title="${esc(o.ns)}">${esc(o.ns)}</td><td class="n ${secs > 10 ? 'bad' : secs > 1 ? 'warn' : ''}">${dur(secs)}</td><td>${esc((o.appName ? o.appName + ' ' : '') + o.client)}</td><td class="${/COLLSCAN/.test(o.planSummary || '') ? 'warn' : ''}">${esc(o.planSummary || (o.waitingForLock ? 'waiting for lock' : ''))}</td><td title="${esc(cmd)}">${esc(cmd)}</td></tr>`;
           }).join('')}</table>`
         : '<div class="empty">No client operations running right now (this widget\'s own are left out).</div>';
       last = { list };

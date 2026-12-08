@@ -209,11 +209,13 @@ const CONFIG = {
       if (s[i] !== q) fail('string not closed'); i++; return out;
     };
     const word = re => { const m = re.exec(s.slice(i)); if (!m) return null; i += m[0].length; return m[0]; };
+    // A date-time with no zone is UTC, as the shell reads it.
+    let argNum = false;
     const arg = () => {   // the one argument of ObjectId(…), ISODate(…) and the like: a string, a number or nothing
       ws(); if (s[i] !== '(') fail('expected ('); i++; ws();
-      let a = null;
+      let a = null; argNum = false;
       if (s[i] === '"' || s[i] === "'") a = str();
-      else if (s[i] !== ')') { a = word(/^-?\d+(\.\d+)?([eE][+-]?\d+)?/); if (a == null) fail('expected a string or a number'); }
+      else if (s[i] !== ')') { a = word(/^-?\d+(\.\d+)?([eE][+-]?\d+)?/); if (a == null) fail('expected a string or a number'); argNum = true; }
       ws(); if (s[i] !== ')') fail('expected )'); i++; return a;
     };
     function value() {
@@ -246,16 +248,16 @@ const CONFIG = {
         while (i < s.length && (s[i] !== '/' || cls)) { if (s[i] === '\\') { p += s[i] + (s[i + 1] ?? ''); i += 2; continue; } if (s[i] === '[') cls = true; else if (s[i] === ']') cls = false; p += s[i++]; }
         if (s[i] !== '/') fail('regular expression not closed'); i++;
         const flags = word(/^[imsx]*/) || '';
-        return J({ $regex: p, $options: flags });
+        return J({ $regularExpression: { pattern: p, options: flags } });
       }
       const n = word(/^-?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?/);
-      if (n != null) return J(Number(n));
+      if (n != null) { const x = Number(n); if (!isFinite(x)) fail('number out of range'); return /^-?\d+$/.test(n) && !Number.isSafeInteger(x) ? J({ $numberLong: n }) : J(x); }
       let w = word(/^[A-Za-z_$][\w$]*/);
       if (w == null) fail(i < s.length ? `unexpected ${J(s[i])}` : 'unexpected end');
       if (w === 'true' || w === 'false' || w === 'null') return w;
       if (w === 'new') { ws(); w = word(/^[A-Za-z_$][\w$]*/); }
       if (w === 'ObjectId') { const a = arg(); if (!/^[0-9a-fA-F]{24}$/.test(a || '')) fail('ObjectId takes 24 hex digits'); return J({ $oid: a }); }
-      if (w === 'ISODate' || w === 'Date') { const a = arg(); const d = a == null ? new Date() : new Date(/^-?\d+(\.\d+)?$/.test(a) ? Number(a) : a); if (isNaN(d)) fail('not a date'); return J({ $date: d.toISOString() }); }
+      if (w === 'ISODate' || w === 'Date') { const a = arg(); const d = a == null ? new Date() : new Date(argNum ? Number(a) : /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(a) ? a.replace(' ', 'T') + 'Z' : a); if (isNaN(d)) fail('not a date'); return J({ $date: d.toISOString() }); }
       if (w === 'NumberLong') { const a = arg(); if (!/^-?\d+$/.test(a || '')) fail('NumberLong takes a whole number'); return J({ $numberLong: a }); }
       if (w === 'NumberInt') { const a = arg(); if (!/^-?\d+$/.test(a || '')) fail('NumberInt takes a whole number'); return String(Number(a)); }
       if (w === 'NumberDecimal' || w === 'Decimal128') { const a = arg(); if (a == null) fail(`${w} takes a number`); return J({ $numberDecimal: a }); }
@@ -339,6 +341,7 @@ const CONFIG = {
     try {
       dbs = ((await mongo({ listDatabases: 1, nameOnly: true, authorizedDatabases: true }, 'admin')).reply?.databases || []).map(d => d.name);
     } catch (e) { dbs = []; dbNote = `This user may not list databases (${errMsg(e).split('\n')[0]}): showing the connection's database. Parameter database opens another.`; }
+    if (!CONFIG.database && SYSDB.has(home)) { const u = dbs.find(d => !SYSDB.has(d)); if (u) home = u; }   // a URL without a database means admin
     if (home && !dbs.includes(home)) dbs.unshift(home);
     if (!home) home = dbs.find(d => !SYSDB.has(d)) || dbs[0] || '';
     for (const d of Object.keys(colls)) delete colls[d];
@@ -411,7 +414,10 @@ const CONFIG = {
     try {
       const r = await mongo({ aggregate: me.coll, pipeline: [{ $collStats: { storageStats: {} } }, { $project: { 'storageStats.count': 1, 'storageStats.size': 1, 'storageStats.avgObjSize': 1, 'storageStats.storageSize': 1, 'storageStats.nindexes': 1, 'storageStats.totalIndexSize': 1, 'storageStats.indexSizes': 1, 'storageStats.capped': 1 } }], cursor: {} }, me.db);
       if (cur !== me) return;
-      const st = r.documents?.[0]?.storageStats || {};
+      const sd = (r.documents || []).map(x => x.storageStats || {});   // a mongos answers once per shard
+      const sum = k => { let a = null; for (const x of sd) { const v = N(x[k]); if (v != null && !isNaN(v)) a = (a || 0) + v; } return a; };
+      const st = { count: sum('count'), size: sum('size'), storageSize: sum('storageSize'), totalIndexSize: sum('totalIndexSize'), nindexes: sd.reduce((a, x) => Math.max(a, N(x.nindexes) || 0), 0), capped: sd.some(x => x.capped), indexSizes: {} };
+      for (const x of sd) for (const [k, v] of Object.entries(x.indexSizes || {})) st.indexSizes[k] = (st.indexSizes[k] || 0) + (N(v) || 0);
       me.stats = st;
       $('t-meta').textContent = `${int(N(st.count))} documents · ${bytes(N(st.size))} data · ${bytes(N(st.storageSize))} on disk · ${int(N(st.nindexes))} indexes, ${bytes(N(st.totalIndexSize))}${st.capped ? ' · capped' : ''}`;
     } catch (e) { if (cur === me) $('t-meta').textContent = ''; }   // stats are extra: the documents still show
@@ -543,14 +549,14 @@ const CONFIG = {
     try {
       const li = await mongo({ listIndexes: me.coll }, me.db);
       let use = null, useErr = '';
-      try { use = Object.fromEntries(((await mongo({ aggregate: me.coll, pipeline: [{ $indexStats: {} }], cursor: {} }, me.db)).documents || []).map(d => [d.name, d.accesses || {}])); }
+      try { use = {}; for (const d of (await mongo({ aggregate: me.coll, pipeline: [{ $indexStats: {} }], cursor: {} }, me.db)).documents || []) { const u = use[d.name] || (use[d.name] = { ops: 0, since: d.accesses?.since }); u.ops += N(d.accesses?.ops) || 0; } }   // one row per shard on a mongos: add them up
       catch (e) { useErr = errMsg(e).split('\n')[0]; }
       if (cur !== me) return;
       const sizes = me.stats?.indexSizes || {};
       const rows = (li.documents || []).map(x => {
         const props = [x.unique && 'unique', x.sparse && 'sparse', x.expireAfterSeconds != null && `TTL ${int(N(x.expireAfterSeconds))} s`, x.partialFilterExpression && `partial ${J(x.partialFilterExpression)}`, x.hidden && 'hidden', x.collation && `collation ${x.collation.locale || ''}`].filter(Boolean).join(' · ');
         const a = use && use[x.name];
-        const ops = a ? N(a.ops) : null;
+        const ops = a ? a.ops : null;
         return `<tr><td>${esc(x.name)}</td><td>${esc(J(x.key))}</td><td>${esc(props)}</td><td class="num">${x.name in sizes ? bytes(N(sizes[x.name])) : '–'}</td><td class="num ${use && ops === 0 && x.name !== '_id_' ? 'warn' : ''}">${a ? int(ops) : '–'}</td><td>${a && a.since ? esc(dateText(a.since.$date ?? a.since)) : ''}</td></tr>`;
       });
       $('g-idx').innerHTML = `<table><thead><tr><th>index</th><th>keys</th><th>properties</th><th>size</th><th>used</th><th>counted since</th></tr></thead><tbody>${rows.join('')}</tbody></table>` +
@@ -571,7 +577,9 @@ const CONFIG = {
       const stages = [];
       const kids = n => [].concat(n.inputStage || [], n.inputStages || [], (n.shards || []).map(s => s.executionStages || s.winningPlan?.queryPlan || s.winningPlan).filter(Boolean));
       (function collect(n) { if (!n) return; stages.push(n.stage); kids(n).forEach(collect); })(root);
-      const scan = stages.includes('COLLSCAN'), ix = stages.find(s => s === 'IXSCAN' || s === 'EXPRESS_IXSCAN' || s === 'IDHACK' || s === 'EXPRESS_CLUSTERED_IXSCAN');
+      // The verdict comes from the planner's plan (classic stage names, also under SBE's queryPlan), not from executionStages.
+      const pstages = []; (function collect(n) { if (!n) return; pstages.push(n.stage); kids(n).forEach(collect); })(qp.winningPlan?.queryPlan || qp.winningPlan);
+      const scan = pstages.includes('COLLSCAN'), ix = pstages.find(s => s === 'IXSCAN' || s === 'EXPRESS_IXSCAN' || s === 'IDHACK' || s === 'EXPRESS_CLUSTERED_IXSCAN' || s === 'CLUSTERED_IXSCAN');
       const verdict = scan ? '<span class="warn">COLLSCAN: reads every document of the collection</span>' : ix ? '<span class="good">Uses an index</span>' : 'No collection scan';
       const tree = n => {
         if (!n) return '';

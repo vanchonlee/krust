@@ -6,7 +6,7 @@
     "connection": { "type": "connection", "connector": "mongodb", "label": "MongoDB" },
     "prometheus": { "type": "prometheus", "label": "Prometheus", "default": null },
     "namespace": { "type": "namespace", "label": "Namespace of the server's pods" },
-    "pod": { "type": "string", "label": "Its pods' names, a regular expression", "default": "mongodb-[a-z0-9]+(-[a-z0-9]+)?" },
+    "pod": { "type": "string", "label": "Its pods' names, a regular expression", "default": "mongodb-[0-9]+|mongodb-[a-z0-9]{8,10}-[a-z0-9]{5}" },
     "pvc": { "type": "string", "label": "Its data volumes' claims, a regular expression", "default": ".*mongodb.*" },
     "every": { "type": "number", "label": "Seconds between polls (2, 5, 10 or 30)", "default": 5 },
     "window": { "type": "number", "label": "Seconds of chart history (300, 900 or 1800)", "default": 900 }
