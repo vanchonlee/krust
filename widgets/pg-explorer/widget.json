@@ -9,10 +9,11 @@
   },
   "reads": {
     "krust_plugin__postgres__query": [
-      "current_database(), current_user, version(), pg_database_size()",
-      "pg_class, pg_namespace and obj_description: tables and views, with estimated rows and size",
+      "current_database(), current_user, version(), pg_database_size(), pg_size_pretty()",
+      "pg_class, pg_namespace, obj_description() and pg_total_relation_size(): tables and views, with estimated rows and size",
       "Rows of the table you open: SELECT * with your WHERE and sort, a page at a time; count(*) when you ask",
-      "pg_attribute, pg_attrdef, pg_index, pg_constraint, pg_stat_all_indexes, pg_get_viewdef(): columns, indexes, constraints, definitions",
+      "pg_attribute, pg_attrdef, pg_index, pg_constraint, pg_stat_all_indexes and pg_get_viewdef(): columns, indexes, constraints, definitions",
+      "format_type(), col_description(), pg_get_expr(), pg_get_indexdef(), pg_get_constraintdef() and pg_relation_size(), to show them",
       "Any statement you type in the SQL tab, and EXPLAIN of it"
     ]
   },

@@ -1,6 +1,6 @@
 {
   "id": "6156cead-7273-4768-85c7-9bc740a5dd09",
-  "version": 1,
+  "version": 2,
   "owners": [
     "vanchonlee"
   ],
@@ -11,6 +11,12 @@
       "note": "First version",
       "publisher": "vanchonlee",
       "date": "2026-12-05"
+    },
+    {
+      "version": 2,
+      "note": "reads lists every function and setting the page reads",
+      "publisher": "vanchonlee",
+      "date": "2026-12-09"
     }
   ]
 }

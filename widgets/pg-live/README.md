@@ -26,9 +26,12 @@ Every number is the server's, across all its databases, not only the database th
 
 ## Reads
 
-One statement, through `krust_plugin__postgres__query`: `pg_stat_activity` (at most 50 sessions,
-with `pg_blocking_pids`), `pg_stat_database`, and three settings with `current_setting`. The
-statements of other sessions can hold literal values, so whoever sees the board sees them too.
+One statement, through `krust_plugin__postgres__query`: `pg_stat_activity` (counts over every
+session, and a list of at most 50, with `pg_blocking_pids`), `pg_stat_database`,
+`current_database()`, `pg_backend_pid()` to leave out its own session, and five settings with
+`current_setting`: `server_version`, `server_version_num`, `max_connections`,
+`superuser_reserved_connections` and, from Postgres 16, `reserved_connections`. The statements of
+other sessions can hold literal values, so whoever sees the board sees them too.
 
 ## Load
 

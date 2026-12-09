@@ -12,7 +12,8 @@
       "pg_stat_activity",
       "pg_stat_database",
       "pg_blocking_pids()",
-      "current_setting: server_version, max_connections, superuser_reserved_connections"
+      "current_database(), and pg_backend_pid() to leave out this widget's own session",
+      "current_setting: server_version, server_version_num, max_connections, superuser_reserved_connections, reserved_connections (Postgres 16 and later)"
     ]
   },
   "maintainer": "krust"
