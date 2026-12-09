@@ -41,10 +41,12 @@ only, and say so too.
 
 Through `krust_plugin__postgres__query`: once, the version and whether the server is a standby
 (`server_version_num`, `pg_is_in_recovery()`); then one statement per poll that reads
-`pg_stat_database` (summed), `pg_stat_activity` and `pg_locks` (counts and wait event names only),
-`pg_stat_wal`, `pg_stat_checkpointer` or `pg_stat_bgwriter`, `pg_stat_replication` (or
-`pg_last_wal_receive_lsn()`, `pg_last_wal_replay_lsn()` and `pg_last_xact_replay_timestamp()` on a
-standby), `pg_database_size` and `pg_stat_user_tables`.
+`version()`, `current_database()`, `pg_stat_database` (summed), `pg_stat_activity` and `pg_locks`
+(counts and wait event names only, leaving out its own session with `pg_backend_pid()`),
+`pg_stat_wal`, `pg_stat_checkpointer` or `pg_stat_bgwriter`, `pg_stat_replication` with
+`pg_current_wal_lsn()` and `pg_wal_lsn_diff()` (or `pg_last_wal_receive_lsn()`,
+`pg_last_wal_replay_lsn()` and `pg_last_xact_replay_timestamp()` on a standby), `pg_database_size`
+and `pg_stat_user_tables`.
 It reads no table data, no statements and no user or client names. Table names show on the board.
 
 ## Load

@@ -41,12 +41,15 @@ empty and cannot be shown in the Data tab: the widget says so, and the SQL tab c
 
 Through `krust_plugin__postgres__query`:
 
-- `current_database()`, `current_user`, `version()` and `pg_database_size()`.
-- `pg_class`, `pg_namespace` and `obj_description()`: the tables and views.
+- `current_database()`, `current_user`, `version()`, `pg_database_size()` and `pg_size_pretty()`.
+- `pg_class`, `pg_namespace`, `obj_description()` and `pg_total_relation_size()`: the tables and
+  views.
 - The rows of the table you open: `SELECT *` with your `WHERE` and sort, one page at a time, and
   `count(*)` when you press count.
-- `pg_attribute`, `pg_attrdef`, `pg_index`, `pg_constraint`, `pg_stat_all_indexes` and
-  `pg_get_viewdef()`, for the Columns, Indexes & constraints and Definition tabs.
+- `pg_attribute`, `pg_attrdef`, `pg_index`, `pg_constraint` and `pg_stat_all_indexes`, with
+  `format_type()`, `col_description()`, `pg_get_expr()`, `pg_get_indexdef()`,
+  `pg_get_constraintdef()`, `pg_relation_size()` and `pg_get_viewdef()`, for the Columns, Indexes &
+  constraints and Definition tabs.
 - Any statement you type in the SQL tab.
 
 It reads the rows of any table the connection's user may read, which can hold personal data, and
