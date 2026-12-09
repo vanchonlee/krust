@@ -1,0 +1,347 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="_lib/uPlot.min.css">
+<script src="_lib/uPlot.iife.min.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; color: var(--krust-fg); font: 12px var(--krust-font); }
+  body { display: flex; flex-direction: column; padding: 8px 10px; box-sizing: border-box; gap: 6px; }
+  * { box-sizing: border-box; }
+  header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h1 { font-size: 14px; margin: 0; }
+  .sub { color: var(--krust-muted); font: 11px var(--krust-mono); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #6fd08c; display: inline-block; }
+  .dot.paused { background: var(--krust-muted); } .dot.err { background: #ff8a84; }
+  .dot.live { animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  select, button { font: 11px var(--krust-mono); color: var(--krust-fg); background: transparent; border: 1px solid var(--krust-grid); border-radius: 5px; padding: 2px 6px; cursor: pointer; }
+  select option { background: var(--krust-bg); }
+  #error { color: #ff8a84; font: 11px var(--krust-mono); white-space: pre-wrap; }
+  #error:empty { display: none; }
+  #note { color: var(--krust-muted); font: 10.5px var(--krust-mono); }
+  #note:empty { display: none; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 6px; }
+  .stat { border: 1px solid var(--krust-grid); border-radius: 8px; padding: 5px 9px; min-width: 0; }
+  .stat .k { color: var(--krust-muted); font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat .v { font: 600 17px var(--krust-mono); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat .d { color: var(--krust-muted); font: 10px var(--krust-mono); line-height: 1.3; }
+  .bad { color: #ff8a84 !important; } .warn { color: #f5c26b !important; } .ok { color: #6fd08c; }
+  .charts { flex: 1.2; min-height: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); grid-auto-rows: minmax(130px, 1fr); gap: 6px; overflow: hidden; }
+  .card { display: flex; flex-direction: column; min-height: 0; min-width: 0; border: 1px solid var(--krust-grid); border-radius: 8px; padding: 5px 9px; }
+  .card .name { color: var(--krust-muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; font-size: 10px; margin-bottom: 2px; display: flex; justify-content: space-between; gap: 8px; }
+  .card .name span:first-child { flex: none; white-space: nowrap; }
+  .card .name span:last-child { text-transform: none; font-weight: 400; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .tables { flex: 1; min-height: 0; }
+  .tables .card { height: 100%; }
+  .chart { flex: 1; min-height: 0; }
+  .scroll { flex: 1; min-height: 0; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font: 10.5px var(--krust-mono); }
+  th { text-align: left; color: var(--krust-muted); font-weight: 500; position: sticky; top: 0; background: var(--krust-bg); padding: 2px 4px; white-space: nowrap; }
+  td { padding: 2px 4px; border-top: 1px solid var(--krust-grid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px; }
+  td.n, th.n { text-align: right; }
+  .empty { color: var(--krust-muted); padding: 6px 2px; }
+  .uplot .u-legend { font-size: 10px; margin: 0; }
+  .uplot .u-legend .u-series { padding: 0 4px; }
+  .uplot .u-legend .u-value { min-width: 46px; text-align: right; }
+  /* A small tile: the parts keep the room they need and the tile scrolls. */
+  @media (max-height: 520px), (max-width: 480px) {
+    body { overflow: auto; }
+    .charts { flex: none; grid-auto-rows: 175px; overflow: visible; }
+    .tables { flex: none; height: 230px; }
+    .uplot .u-legend .u-value { min-width: 0; }
+  }
+</style></head>
+<body>
+  <header>
+    <h1>MongoDB monitor</h1>
+    <span class="dot live" id="dot"></span>
+    <span class="sub" id="sub">connecting…</span>
+    <span style="flex:1"></span>
+    <select id="every" title="Poll interval"><option value="2">2 s</option><option value="5">5 s</option><option value="10">10 s</option><option value="30">30 s</option></select>
+    <select id="win" title="Chart window"><option value="300">5 min</option><option value="900">15 min</option><option value="1800">30 min</option></select>
+    <button id="pause">❚❚ pause</button>
+  </header>
+  <div id="error"></div>
+  <div id="note"></div>
+  <div class="stats">
+    <div class="stat" title="Active: connections with an operation in progress, less this widget's own"><div class="k">Connections</div><div class="v" id="s-conn">–</div><div class="d" id="d-conn"></div></div>
+    <div class="stat" title="Operations waiting for the global lock, and the storage engine's read and write tickets in use"><div class="k">Queued</div><div class="v" id="s-q">–</div><div class="d" id="d-q"></div></div>
+    <div class="stat" title="WiredTiger cache: share in use, and share dirty (not yet written to disk)"><div class="k">WT cache</div><div class="v" id="s-cache">–</div><div class="d" id="d-cache"></div></div>
+    <div class="stat" title="Documents examined per document returned, over the last interval: far above 1 means queries without a fitting index"><div class="k">Examined / returned</div><div class="v" id="s-scan">–</div><div class="d" id="d-scan"></div></div>
+    <div class="stat"><div class="k">Network</div><div class="v" id="s-net">–</div><div class="d" id="d-net"></div></div>
+    <div class="stat" title="The data volume, from Prometheus (kubelet), else the filesystem dbStats reports"><div class="k">Disk</div><div class="v" id="s-disk">–</div><div class="d" id="d-disk"></div></div>
+    <div class="stat" title="The server's pods, from Prometheus (kube-state-metrics)"><div class="k">Pod</div><div class="v" id="s-pod">–</div><div class="d" id="d-pod"></div></div>
+    <div class="stat" title="Resident memory of mongod, and the pods' working set against their limit (Prometheus)"><div class="k">Memory</div><div class="v" id="s-mem">–</div><div class="d" id="d-mem"></div></div>
+  </div>
+  <div class="charts">
+    <div class="card"><div class="name"><span>Connections · queue</span><span>whole server</span></div><div class="chart" id="c-conn"></div></div>
+    <div class="card"><div class="name"><span>WT cache %</span><span id="wt-every"></span></div><div class="chart" id="c-cache"></div></div>
+    <div class="card"><div class="name"><span>Documents / s</span><span>all databases</span></div><div class="chart" id="c-doc"></div></div>
+    <div class="card"><div class="name"><span>Network / s</span><span>whole server</span></div><div class="chart" id="c-net"></div></div>
+  </div>
+  <div class="tables">
+    <div class="card"><div class="name"><span id="ops-title">Current operations</span><span id="ops-sub"></span></div><div class="scroll" id="t-ops"></div></div>
+  </div>
+<script>
+// Needs: a Krust MongoDB connection (plugin "mongodb"). Polls serverStatus and $currentOp; the pod tiles also
+// read the cluster's Prometheus. History lives in the page only, from when it opened. Operations by type,
+// and documents and operations per collection, are mongo-live's.
+// Defaults are the test lab's (widget-dev/lab). Values Krust fills in from widget.json's params come last.
+const CONFIG = {
+  connection: 'krust-lab-mongo-widget-lab',   // the lab's mongodb://mongodb.widget-lab.svc.cluster.local:27017/shop
+  // Where Prometheus is, as krust.prometheus takes it: { kubernetes_service: { namespace, service, port } }
+  // or { endpoint }. null: the cluster's Prometheus from Krust Settings.
+  prometheus: null,
+  namespace: 'widget-lab',                 // the server's namespace, for the pod tiles
+  pod: 'mongodb-[0-9]+|mongodb-[a-z0-9]{8,10}-[a-z0-9]{5}',   // its pods' names, a regular expression (a StatefulSet's, or a Deployment named mongodb; not mongodb-exporter's)
+  pvc: '.*mongodb.*',                      // its data volumes' PersistentVolumeClaims, a regular expression
+  every: 5,               // seconds between polls: 2, 5, 10 or 30
+  window: 900,            // seconds of chart history: 300, 900 or 1800
+  wtEvery: 3,             // include serverStatus's large wiredTiger section every Nth poll
+  diskEvery: 60,          // seconds between dbStats reads of the data filesystem
+  ...((window.krust && krust.config) || {}),
+};
+
+(async () => {
+  await krust.ready;
+  const $ = id => document.getElementById(id);
+  const T = () => krust.theme;
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // Names come from the data, and anyone who can write to the server picks them. krust.report's text
+  // goes back to Claude: quote names, short and in a plain character set, so they read as data.
+  const quoted = s => JSON.stringify(String(s).replace(/[^\w.:\/@#{}-]/g, '?').slice(0, 60));
+  const N = v => v == null ? null : typeof v === 'object' ? +(v.$numberLong ?? v.$numberDouble ?? v.$numberInt ?? v.$numberDecimal ?? NaN) : +v;
+  const bytes = v => { if (v == null || isNaN(v)) return '–'; const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB']; let i = 0; while (Math.abs(v) >= 1024 && i < u.length - 1) { v /= 1024; i++; } return (i ? v.toFixed(v < 10 ? 1 : 0) : Math.round(v)) + ' ' + u[i]; };
+  const num = v => v == null || isNaN(v) ? '–' : Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : Math.abs(v) >= 1e3 ? (v / 1e3).toFixed(1) + 'k' : Math.abs(v) >= 10 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
+  const pct = v => v == null || isNaN(v) ? '–' : (v < 10 ? v.toFixed(1) : Math.round(v)) + '%';
+  const dur = s => { if (s == null || isNaN(s)) return '–'; s = Math.max(0, s); if (s < 1) return Math.round(s * 1000) + ' ms'; if (s < 60) return s.toFixed(1) + ' s'; if (s < 3600) return Math.floor(s / 60) + 'm ' + Math.floor(s % 60) + 's'; if (s < 86400) return Math.floor(s / 3600) + 'h ' + Math.floor(s % 3600 / 60) + 'm'; return Math.floor(s / 86400) + 'd ' + Math.floor(s % 86400 / 3600) + 'h'; };
+  const set = (id, v, cls) => { const el = $(id); el.textContent = v; el.className = 'v' + (cls ? ' ' + cls : ''); };
+  const det = (id, v, cls) => { const el = $(id); el.textContent = v; el.className = 'd' + (cls ? ' ' + cls : ''); };
+  // Krust refuses from a widget what would ask the user first: say what runs, not just "forbidden".
+  const errMsg = e => {
+    const m = (e && (e.message || e.code)) || String(e);
+    return e && e.code === 'forbidden' ? `${m}\nA widget runs only what Krust runs without asking, such as serverStatus, currentOp and dbStats.` : m;
+  };
+  const errors = {};
+  const showErr = () => { $('error').textContent = Object.values(errors).filter(Boolean).join('\n'); };
+  const conn = CONFIG.connection;
+  const pick = (id, v, fallback) => { const ok = [...$(id).options].some(o => +o.value === +v); $(id).value = String(ok ? +v : fallback); };
+  pick('every', CONFIG.every, 5); pick('win', CONFIG.window, 900);
+  const wtEvery = Math.max(1, Math.floor(+CONFIG.wtEvery) || 3);
+
+  async function mongo(command, database) {
+    const r = await krust.call('krust_plugin__mongodb__command', { command: JSON.stringify(command), target: conn, ...(database ? { database } : {}) });
+    if (typeof r === 'string') throw new Error(r);
+    if (r && r.error) throw new Error(typeof r.error === 'string' ? r.error : JSON.stringify(r.error));
+    return r;
+  }
+
+  // ---- history & charts ----
+  const H = { t: [], cur: [], act: [], q: [], fill: [], dirty: [], ret: [], ins: [], upd: [], del: [], exam: [], bin: [], bout: [] };
+  const plots = {};
+  const sizeOf = el => ({ width: Math.max(100, el.clientWidth), height: Math.max(60, el.clientHeight - (el.querySelector('.u-legend')?.offsetHeight || 22)) });
+  const axisX = () => ({ stroke: T()['--krust-muted'], grid: { stroke: T()['--krust-grid'], width: 1 }, ticks: { show: false }, size: 20 });
+  const axisY = (fmt, extra = {}) => ({ stroke: T()['--krust-muted'], grid: { stroke: T()['--krust-grid'], width: 1 }, ticks: { show: false }, size: 44, values: (u, v) => v.map(fmt), ...extra });
+  const zero = { range: (u, mn, mx) => [0, mx > 0 ? mx * 1.15 : 1] };
+  const S = (label, i, fmt = num, extra = {}) => ({ label, stroke: T()['--krust-series-' + i], width: 1.5, points: { show: false }, value: (u, v) => fmt(v), ...extra });
+  const DEFS = {
+    conn: () => ({ scales: { y: { range: (u, mn, mx) => [0, Math.max(4, Math.ceil(mx * 1.2))] } }, axes: [axisX(), axisY(v => String(v), { incrs: [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000] })],
+      series: [{}, S('current', 1, v => v ?? '–'), S('active', 3, v => v ?? '–'), S('queued', 6, v => v ?? '–')] }),
+    cache: () => ({ scales: { y: { range: [0, 100] } }, axes: [axisX(), axisY(v => v + '%', { size: 38 })], series: [{}, S('in use', 1, pct), S('dirty', 6, pct)] }),
+    doc: () => ({ scales: { y: zero }, axes: [axisX(), axisY(num)], series: [{}, S('returned', 1), S('inserted', 3), S('updated', 4), S('deleted', 6), S('examined', 5)] }),
+    net: () => ({ scales: { y: zero }, axes: [axisX(), axisY(v => bytes(v), { size: 56 })], series: [{}, S('in', 3, v => bytes(v) + '/s'), S('out', 1, v => bytes(v) + '/s')] }),
+  };
+  const DATA = {
+    conn: () => [H.t, H.cur, H.act, H.q],
+    cache: () => [H.t, H.fill, H.dirty],
+    doc: () => [H.t, H.ret, H.ins, H.upd, H.del, H.exam],
+    net: () => [H.t, H.bin, H.bout],
+  };
+  function draw() {
+    if (H.t.length < 2) return;
+    for (const k in DEFS) {
+      const el = $('c-' + k);
+      if (!plots[k]) {
+        plots[k] = new uPlot({ ...sizeOf(el), legend: { show: true, live: false }, cursor: { y: false }, ...DEFS[k]() }, DATA[k](), el);
+        plots[k].setSize(sizeOf(el));   // shrink once the legend's real height is known
+      } else {
+        plots[k].setData(DATA[k]());
+        const want = sizeOf(el);   // the legend can wrap onto more lines as its values change
+        if (want.width !== plots[k].width || want.height !== plots[k].height) plots[k].setSize(want);
+      }
+    }
+  }
+  const dropPlots = () => { for (const k in plots) { plots[k].destroy(); delete plots[k]; } };
+  window.addEventListener('resize', () => { for (const k in plots) plots[k].setSize(sizeOf($('c-' + k))); });
+  krust.onThemeChange(() => { dropPlots(); draw(); });
+
+  // ---- polling ----
+  // serverStatus without the sections this widget does not draw; wiredTiger (about 55 KB) only every wtEvery-th poll.
+  const EXCLUDE = { repl: 0, locks: 0, tcmalloc: 0, logicalSessionRecordCache: 0, security: 0, electionMetrics: 0, indexBuilds: 0, readConcernCounters: 0, indexStats: 0, catalogStats: 0, collectionCatalog: 0, fle: 0, querySettings: 0, transactions: 0, twoPhaseCommitCoordinator: 0, flowControl: 0, oplogTruncation: 0 };
+  let prev = null, paused = false, timer = null, gen = 0, polls = 0, wt = null, allUsers = true, allAt = 0, diskAt = 0, fs = null, last = null;
+  $('wt-every').textContent = wtEvery > 1 ? `whole server · read every ${wtEvery} polls` : 'whole server';
+
+  async function tick(myGen) {
+    if (paused || myGen !== gen) return;
+    const t0 = performance.now();
+    const withWt = polls++ % wtEvery === 0;
+    // One command at a time: then the only operation of this widget in progress is the one being answered.
+    try {
+      const ss = await mongo({ serverStatus: 1, ...EXCLUDE, ...(withWt ? {} : { wiredTiger: 0 }) }, 'admin');
+      if (myGen !== gen) return;
+      const s = ss.reply || {};
+      if (withWt && s.wiredTiger) wt = s.wiredTiger;
+      errors.status = ''; $('dot').className = 'dot ' + (paused ? 'paused' : 'live');
+      $('sub').textContent = `${conn} · MongoDB ${s.version} · ${ss.node || ''} · up ${dur(N(s.uptime))} · ${Math.round(performance.now() - t0)} ms/poll`;
+      let ops = null;
+      try {
+        // Longest first, before the limit, so the 100 kept are the longest. Without inprog, try all users again every 10 minutes.
+        if (!allUsers && Date.now() - allAt > 600000) allUsers = true;
+        const currentOp = all => mongo({ aggregate: 1, pipeline: [{ $currentOp: { allUsers: all, idleConnections: false } }, { $sort: { microsecs_running: -1 } },
+          { $project: { opid: 1, op: 1, ns: 1, secs_running: 1, microsecs_running: 1, client: 1, appName: 1, desc: 1, command: 1, waitingForLock: 1, planSummary: 1 } }, { $limit: 100 }], cursor: {} }, 'admin').then(r => r.documents || []);
+        ops = await currentOp(allUsers);
+        errors.ops = '';
+      } catch (e) {
+        // Without the inprog privilege (clusterMonitor) a user sees only its own operations. Only a refusal says so: any other error is shown and retried.
+        const denied = e && (e.code === 'forbidden' || /not authorized|unauthorized/i.test(e.message || ''));
+        if (allUsers && denied) {
+          allUsers = false; allAt = Date.now();
+          errors.ops = `currentOp of all users: ${errMsg(e).split('\n')[0]}. Showing this user's operations only.`;
+          try { ops = await currentOp(false); } catch (e2) { errors.ops = `currentOp: ${errMsg(e2).split('\n')[0]}`; }
+        } else errors.ops = `currentOp: ${errMsg(e).split('\n')[0]}`;
+      }
+      if (myGen !== gen) return;
+      if (Date.now() - diskAt > (+CONFIG.diskEvery || 60) * 1000) {
+        diskAt = Date.now();
+        try { const d = (await mongo({ dbStats: 1, scale: 1 })).reply || {}; fs = N(d.fsTotalSize) ? { used: N(d.fsUsedSize), total: N(d.fsTotalSize) } : null; errors.disk = ''; }
+        catch (e) { errors.disk = `dbStats: ${errMsg(e).split('\n')[0]}`; }
+      }
+      apply(s, ops);
+    } catch (e) {
+      if (myGen !== gen) return;
+      errors.status = `${conn}: ${errMsg(e)}`; $('dot').className = 'dot err';
+    }
+    showErr();
+    timer = setTimeout(() => tick(myGen), Math.max(500, +$('every').value * 1000 - (performance.now() - t0)));
+  }
+  function restart() { clearTimeout(timer); gen++; polls = 0; tick(gen); }
+
+  function apply(s, ops) {
+    const now = N(s.uptimeMillis) / 1000;
+    const c = s.connections || {}, gl = s.globalLock || {}, net = s.network || {}, doc = s.metrics?.document || {}, qe = s.metrics?.queryExecutor || {};
+    const cur = { now, bin: N(net.bytesIn), bout: N(net.bytesOut), exam: N(qe.scannedObjects), keys: N(qe.scanned),
+      doc: { returned: N(doc.returned), inserted: N(doc.inserted), updated: N(doc.updated), deleted: N(doc.deleted) } };
+    const current = N(c.current), active = Math.max(0, N(c.active) - 1), avail = N(c.available);   // less this widget's serverStatus
+    const qr = N(gl.currentQueue?.readers) || 0, qw = N(gl.currentQueue?.writers) || 0;
+    // Storage tickets: queues.execution from MongoDB 7.0, wiredTiger.concurrentTransactions before it.
+    const tk = s.queues?.execution || wt?.concurrentTransactions || null;
+    const fill = wt ? 100 * N(wt.cache['bytes currently in the cache']) / N(wt.cache['maximum bytes configured']) : null;
+    const dirty = wt ? 100 * N(wt.cache['tracked dirty bytes in the cache']) / N(wt.cache['maximum bytes configured']) : null;
+    let ratio = null, ret = null;
+    if (prev && now > prev.now) {
+      const dt = now - prev.now;
+      const r = (a, b) => a == null || b == null || isNaN(a) || isNaN(b) ? null : Math.max(0, (a - b) / dt);
+      ret = r(cur.doc.returned, prev.doc.returned);
+      const exam = r(cur.exam, prev.exam), keys = r(cur.keys, prev.keys), bi = r(cur.bin, prev.bin), bo = r(cur.bout, prev.bout);
+      H.t.push(Date.now() / 1000);
+      H.cur.push(current); H.act.push(active); H.q.push(qr + qw);
+      H.fill.push(fill); H.dirty.push(dirty);
+      H.ret.push(ret); H.ins.push(r(cur.doc.inserted, prev.doc.inserted)); H.upd.push(r(cur.doc.updated, prev.doc.updated)); H.del.push(r(cur.doc.deleted, prev.doc.deleted)); H.exam.push(exam);
+      H.bin.push(bi); H.bout.push(bo);
+      const win = +$('win').value;
+      while (H.t.length && H.t[0] < Date.now() / 1000 - win) for (const k in H) H[k].shift();
+      ratio = ret > 0 && exam != null ? exam / ret : null;
+      set('s-scan', exam == null ? 'n/a' : ratio == null ? (exam > 0 ? 'no returns' : 'idle') : num(ratio), ratio > 100 ? 'bad' : ratio > 10 ? 'warn' : ratio != null ? 'ok' : '');
+      det('d-scan', `${num(exam)} docs · ${num(keys)} keys examined/s · ${num(ret)} returned/s`);
+      set('s-net', bytes(bi + bo) + '/s');
+      det('d-net', `in ${bytes(bi)}/s · out ${bytes(bo)}/s`);
+    }
+    // tiles that need no delta
+    set('s-conn', `${active}/${current}`, current / (current + avail) > .8 ? 'bad' : '');
+    det('d-conn', `active/current · ${num(avail)} free · ${num(N(c.totalCreated))} opened since start`);
+    set('s-q', String(qr + qw), qr + qw > 5 ? 'bad' : qr + qw ? 'warn' : 'ok');
+    det('d-q', `${qr} readers · ${qw} writers${tk?.read && tk?.write ? ` · tickets r ${N(tk.read.out)}/${N(tk.read.totalTickets) || N(tk.read.out) + N(tk.read.available)} w ${N(tk.write.out)}/${N(tk.write.totalTickets) || N(tk.write.out) + N(tk.write.available)}` : ''}`);
+    if (wt) {
+      set('s-cache', pct(fill), fill > 95 ? 'bad' : fill > 80 ? 'warn' : '');
+      det('d-cache', `${bytes(N(wt.cache['bytes currently in the cache']))} of ${bytes(N(wt.cache['maximum bytes configured']))} · dirty ${pct(dirty)}`, dirty > 20 ? 'bad' : dirty > 5 ? 'warn' : '');
+    } else if (s.storageEngine?.name && s.storageEngine.name !== 'wiredTiger') set('s-cache', 'n/a');
+    const res = N(s.mem?.resident);   // MiB
+    P.resident = res == null || isNaN(res) ? null : res * 2 ** 20;
+    podTiles(); diskTile();
+
+    // current operations, longest first, without this widget's own
+    if (ops) {
+      const mine = o => { const cm = o.command || {}, st = cm.pipeline?.[0] || {}; return 'serverStatus' in cm || 'dbStats' in cm || '$currentOp' in st; };
+      const list = ops.filter(o => o.client && !mine(o)).sort((a, b) => (N(b.microsecs_running) || 0) - (N(a.microsecs_running) || 0));
+      const internal = ops.filter(o => !o.client).length;
+      $('ops-title').textContent = `Current operations · ${list.length} client${list.length === 1 ? '' : 's'}`;
+      $('ops-sub').textContent = `${internal} internal${allUsers ? '' : ' · this login\'s only, no inprog privilege'}${ops.length >= 100 ? ' · first 100' : ''}`;
+      $('t-ops').innerHTML = list.length
+        ? `<table><tr><th>opid</th><th>op</th><th>namespace</th><th class="n">running</th><th>client / app</th><th>plan</th><th>command</th></tr>${list.map(o => {
+            const secs = (N(o.microsecs_running) || 0) / 1e6;
+            const cmd = JSON.stringify(o.command || {}).slice(0, 400);
+            return `<tr><td>${esc(o.opid)}</td><td>${esc(o.op)}</td><td title="${esc(o.ns)}">${esc(o.ns)}</td><td class="n ${secs > 10 ? 'bad' : secs > 1 ? 'warn' : ''}">${dur(secs)}</td><td>${esc((o.appName ? o.appName + ' ' : '') + o.client)}</td><td class="${/COLLSCAN/.test(o.planSummary || '') ? 'warn' : ''}">${esc(o.planSummary || (o.waitingForLock ? 'waiting for lock' : ''))}</td><td title="${esc(cmd)}">${esc(cmd)}</td></tr>`;
+          }).join('')}</table>`
+        : '<div class="empty">No client operations running right now (this widget\'s own are left out).</div>';
+      last = { list };
+    }
+    prev = cur;
+    draw();
+    const top = last?.list?.[0];
+    krust.report({ text: `MongoDB server ${quoted(conn)}: ${current} connections (${active} active), ${qr + qw} queued, WiredTiger cache ${wt ? `${pct(fill)} in use, ${pct(dirty)} dirty` : 'not read yet'}, ${ratio == null ? 'no documents returned' : `${num(ratio)} documents examined per returned`}, ${last ? `${last.list.length} client operations running${allUsers ? '' : ' (this login\'s only)'}${top ? `, longest ${dur((N(top.microsecs_running) || 0) / 1e6)} on ${quoted(top.ns || '?')}` : ''}` : 'operations not readable'}${P.pods != null ? `; pods ${P.ready ?? 0}/${P.pods} ready, ${P.rst ?? 0} restarts${P.reason ? `, last terminated ${quoted(P.reason)}` : ''}` : ''}` });
+  }
+
+  // ---- pod and volume from Prometheus ----
+  const P = {}, perr = {};
+  const promNote = () => { const k = Object.keys(perr); $('note').textContent = k.length ? `Prometheus: ${k.length === 9 ? 'not reachable or no data' : `${k.join(', ')} not available`} (${Object.values(perr)[0]}). The rest keeps showing.` : ''; };
+  // Values from CONFIG go inside PromQL strings: escape their quotes and backslashes.
+  const lit = v => String(v ?? '').replace(/["\\]/g, '\\$&');
+  const sel = `namespace="${lit(CONFIG.namespace)}",pod=~"${lit(CONFIG.pod)}"`, csel = `${sel},container!="",container!="POD"`;
+  const vsel = `namespace="${lit(CONFIG.namespace)}",persistentvolumeclaim=~"${lit(CONFIG.pvc)}"`;
+  const pq = (key, query, cb) => krust.prometheus.query({ query, refresh: 30, target: CONFIG.prometheus },
+    d => { delete perr[key]; promNote(); const r = d.result || []; cb(r, r[0] ? +r[0].value[1] : null); }, e => { perr[key] = e.message || e.code; promNote(); });
+  pq('pods', `count(kube_pod_info{${sel}})`, (r, v) => { P.pods = v; podTiles(); });
+  pq('ready', `sum(kube_pod_status_ready{${sel},condition="true"})`, (r, v) => { P.ready = v; podTiles(); });
+  pq('restarts', `sum(kube_pod_container_status_restarts_total{${sel}})`, (r, v) => { P.rst = v; podTiles(); });
+  pq('reason', `kube_pod_container_status_last_terminated_reason{${sel}} > 0`, r => { P.reason = r[0]?.metric.reason; podTiles(); });
+  pq('cpu', `sum(rate(container_cpu_usage_seconds_total{${csel}}[5m]))`, (r, v) => { P.cpu = v; podTiles(); });
+  pq('memory', `sum(container_memory_working_set_bytes{${csel}})`, (r, v) => { P.mem = v; podTiles(); });
+  pq('limit', `sum(kube_pod_container_resource_limits{${sel},resource="memory"})`, (r, v) => { P.lim = v; podTiles(); });
+  // Every claim that matches, by name: the tile shows the fullest.
+  const byClaim = r => Object.fromEntries(r.map(e => [e.metric.persistentvolumeclaim, +e.value[1]]));
+  pq('volume', `max by (persistentvolumeclaim) (kubelet_volume_stats_used_bytes{${vsel}})`, r => { P.volUsed = byClaim(r); diskTile(); });
+  pq('capacity', `max by (persistentvolumeclaim) (kubelet_volume_stats_capacity_bytes{${vsel}})`, r => { P.volCap = byClaim(r); diskTile(); });
+  function podTiles() {
+    if (P.pods == null) {
+      const reading = !('pods' in P) && !perr.pods;
+      set('s-pod', reading || perr.pods ? '–' : 'not found', reading || perr.pods ? '' : 'warn');
+      det('d-pod', reading ? 'reading Prometheus…' : perr.pods ? 'needs Prometheus' : `no pod ${CONFIG.pod} in ${CONFIG.namespace}`);
+    } else {
+      set('s-pod', `${P.ready ?? 0}/${P.pods} ready`, (P.ready ?? 0) < P.pods ? 'bad' : 'ok');
+      det('d-pod', `cpu ${P.cpu == null ? '–' : Math.round(P.cpu * 1000) + 'm'} · ${P.rst ?? 0} restarts${P.reason ? ' · last ' + P.reason : ''}`, P.reason === 'OOMKilled' ? 'bad' : P.rst ? 'warn' : '');
+    }
+    const mp = P.mem != null && P.lim ? P.mem / P.lim : null;
+    set('s-mem', P.mem != null ? bytes(P.mem) : P.resident != null ? bytes(P.resident) : '–', mp > .9 ? 'bad' : mp > .75 ? 'warn' : '');
+    det('d-mem', [P.mem != null ? (mp == null ? 'pods, no limit' : `${pct(100 * mp)} of ${bytes(P.lim)} limit`) : '', P.resident != null ? `mongod resident ${bytes(P.resident)}` : ''].filter(Boolean).join(' · '));
+  }
+  function diskTile() {
+    const claims = Object.keys(P.volUsed || {}).filter(c => P.volCap?.[c] > 0).map(c => ({ c, used: P.volUsed[c], cap: P.volCap[c] }))
+      .sort((a, b) => b.used / b.cap - a.used / a.cap);
+    const v = claims[0];
+    if (v) { const p = 100 * v.used / v.cap; set('s-disk', pct(p), p > 90 ? 'bad' : p > 80 ? 'warn' : ''); det('d-disk', `${bytes(v.used)} of ${bytes(v.cap)} · ${claims.length > 1 ? `fullest of ${claims.length}: ` : ''}${v.c}`); }
+    else if (fs) { const p = 100 * fs.used / fs.total; set('s-disk', pct(p), p > 90 ? 'bad' : p > 80 ? 'warn' : ''); det('d-disk', `${bytes(fs.used)} of ${bytes(fs.total)} · data filesystem (dbStats)`); }
+  }
+
+
+  // ---- controls ----
+  $('pause').onclick = () => {
+    paused = !paused;
+    $('pause').textContent = paused ? '▶ resume' : '❚❚ pause';
+    $('dot').className = 'dot ' + (paused ? 'paused' : 'live');
+    if (!paused) { prev = null; restart(); }   // drop the gap so rates stay honest
+  };
+  $('every').onchange = restart;
+  $('win').onchange = () => draw();
+  restart();
+})();
+</script>
+</body></html>

@@ -1,0 +1,299 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="_lib/uPlot.min.css">
+<script src="_lib/uPlot.iife.min.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; color: var(--krust-fg); font: 12px var(--krust-font); }
+  body { display: flex; flex-direction: column; padding: 8px 10px; box-sizing: border-box; gap: 6px; }
+  * { box-sizing: border-box; }
+  header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h1 { font-size: 14px; margin: 0; }
+  .sub { color: var(--krust-muted); font: 11px var(--krust-mono); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #6fd08c; display: inline-block; }
+  .dot.paused { background: var(--krust-muted); } .dot.err { background: #ff8a84; }
+  .dot.live { animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  select, button { font: 11px var(--krust-mono); color: var(--krust-fg); background: transparent; border: 1px solid var(--krust-grid); border-radius: 5px; padding: 2px 6px; cursor: pointer; }
+  select option { background: var(--krust-bg); }
+  #error { color: #ff8a84; font: 11px var(--krust-mono); white-space: pre-wrap; }
+  #error:empty { display: none; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 6px; }
+  .stat { border: 1px solid var(--krust-grid); border-radius: 8px; padding: 5px 9px; min-width: 0; }
+  .stat .k { color: var(--krust-muted); font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat .v { font: 600 17px var(--krust-mono); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat .d { color: var(--krust-muted); font: 10px var(--krust-mono); line-height: 1.3; }
+  .bad { color: #ff8a84 !important; } .warn { color: #f5c26b !important; } .ok { color: #6fd08c; }
+  .charts { flex: 1.2; min-height: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); grid-auto-rows: minmax(130px, 1fr); gap: 6px; overflow: hidden; }
+  .card { display: flex; flex-direction: column; min-height: 0; min-width: 0; border: 1px solid var(--krust-grid); border-radius: 8px; padding: 5px 9px; }
+  .card .name { color: var(--krust-muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; font-size: 10px; margin-bottom: 2px; display: flex; justify-content: space-between; gap: 8px; }
+  .card .name span:first-child { flex: none; white-space: nowrap; }
+  .card .name span:last-child { text-transform: none; font-weight: 400; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .tables { flex: 1; min-height: 0; }
+  .tables .card { height: 100%; }
+  .chart { flex: 1; min-height: 0; }
+  .scroll { flex: 1; min-height: 0; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font: 10.5px var(--krust-mono); }
+  th { text-align: left; color: var(--krust-muted); font-weight: 500; position: sticky; top: 0; background: var(--krust-bg); padding: 2px 4px; white-space: nowrap; }
+  td { padding: 2px 4px; border-top: 1px solid var(--krust-grid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+  td.n, th.n { text-align: right; }
+  .empty { color: var(--krust-muted); padding: 6px 2px; }
+  .uplot .u-legend { font-size: 10px; margin: 0; }
+  .uplot .u-legend .u-series { padding: 0 4px; }
+  .uplot .u-legend .u-value { min-width: 46px; text-align: right; }
+  /* A small tile: the parts keep the room they need and the tile scrolls. */
+  @media (max-height: 520px), (max-width: 480px) {
+    body { overflow: auto; }
+    .charts { flex: none; grid-auto-rows: 165px; overflow: visible; }
+    .tables { flex: none; height: 230px; }
+    .uplot .u-legend .u-value { min-width: 0; }
+  }
+</style></head>
+<body>
+  <header>
+    <h1>Postgres monitor</h1>
+    <span class="dot live" id="dot"></span>
+    <span class="sub" id="sub">connecting…</span>
+    <span style="flex:1"></span>
+    <select id="every" title="Poll interval"><option value="2">2 s</option><option value="5">5 s</option><option value="10">10 s</option><option value="30">30 s</option></select>
+    <select id="win" title="Chart window"><option value="300">5 min</option><option value="900">15 min</option><option value="1800">30 min</option></select>
+    <button id="pause">❚❚ pause</button>
+  </header>
+  <div id="error"></div>
+  <div class="stats">
+    <div class="stat" title="Commits + rollbacks per second across all databases, minus this widget's own read-only polls"><div class="k">TPS, server</div><div class="v" id="s-tps">–</div><div class="d" id="d-tps"></div></div>
+    <div class="stat" title="Rows read and written per second across all databases"><div class="k">Rows / s, server</div><div class="v" id="s-rows">–</div><div class="d" id="d-rows"></div></div>
+    <div class="stat" title="Share of block reads found in shared buffers, across all databases"><div class="k">Cache hit</div><div class="v" id="s-hit">–</div><div class="d" id="d-hit"></div></div>
+    <div class="stat"><div class="k">WAL</div><div class="v" id="s-wal">–</div><div class="d" id="d-wal"></div></div>
+    <div class="stat"><div class="k">Lock waits</div><div class="v" id="s-lock">–</div><div class="d" id="d-lock"></div></div>
+    <div class="stat"><div class="k">Longest xact</div><div class="v" id="s-xact">–</div><div class="d" id="d-xact"></div></div>
+    <div class="stat"><div class="k">Replication</div><div class="v" id="s-repl">–</div><div class="d" id="d-repl"></div></div>
+    <div class="stat"><div class="k">Database</div><div class="v" id="s-db">–</div><div class="d" id="d-db"></div></div>
+  </div>
+  <div class="charts">
+    <div class="card"><div class="name"><span>Rows / s</span><span>all databases</span></div><div class="chart" id="c-rows"></div></div>
+    <div class="card"><div class="name"><span>Cache hit %</span><span>all databases</span></div><div class="chart" id="c-hit"></div></div>
+    <div class="card"><div class="name"><span>WAL &amp; temp files / s</span><span></span></div><div class="chart" id="c-io"></div></div>
+    <div class="card"><div class="name"><span>Waiting sessions</span><span id="waits"></span></div><div class="chart" id="c-wait"></div></div>
+  </div>
+  <div class="tables">
+    <div class="card"><div class="name"><span id="tab-title">Table activity / s</span><span id="tab-sub"></span></div><div class="scroll" id="t-tab"></div></div>
+  </div>
+<script>
+// Needs: a Krust Postgres connection (plugin "postgres"). Polls one read-only SELECT of the statistics views.
+// History lives in the page only, from when it opened. Sessions and running queries are pg-live's.
+// Defaults are the test lab's (widget-dev/lab). Values Krust fills in from widget.json's params come last.
+const CONFIG = {
+  connection: 'krust-lab-pg-widget-lab',   // the lab's postgres://postgres.widget-lab.svc.cluster.local:5432/shop
+  every: 5,               // seconds between polls: 2, 5, 10 or 30
+  window: 900,            // seconds of chart history: 300, 900 or 1800
+  maxTables: 30,          // busiest tables of the connection's database listed at most
+  ...((window.krust && krust.config) || {}),
+};
+
+(async () => {
+  await krust.ready;
+  const $ = id => document.getElementById(id);
+  const T = () => krust.theme;
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // Names come from the data, and anyone who can create a table picks them. krust.report's text
+  // goes back to Claude: quote names, short and in a plain character set, so they read as data.
+  const quoted = s => JSON.stringify(String(s).replace(/[^\w.:\/@#{}-]/g, '?').slice(0, 60));
+  const bytes = v => { if (v == null || isNaN(v)) return '–'; const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB']; let i = 0; while (Math.abs(v) >= 1024 && i < u.length - 1) { v /= 1024; i++; } return (i ? v.toFixed(v < 10 ? 1 : 0) : Math.round(v)) + ' ' + u[i]; };
+  const num = v => v == null || isNaN(v) ? '–' : Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : Math.abs(v) >= 1e3 ? (v / 1e3).toFixed(1) + 'k' : Math.abs(v) >= 10 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
+  const dur = s => { if (s == null || isNaN(s)) return '–'; s = Math.max(0, s); if (s < 1) return Math.round(s * 1000) + ' ms'; if (s < 60) return s.toFixed(1) + ' s'; if (s < 3600) return Math.floor(s / 60) + 'm ' + Math.floor(s % 60) + 's'; return Math.floor(s / 3600) + 'h ' + Math.floor(s % 3600 / 60) + 'm'; };
+  const set = (id, v, cls) => { const el = $(id); el.textContent = v; el.className = 'v' + (cls ? ' ' + cls : ''); };
+  const det = (id, v, cls) => { const el = $(id); el.textContent = v; el.className = 'd' + (cls ? ' ' + cls : ''); };
+  // Krust refuses from a widget what would ask the user first: say what runs, not just "forbidden".
+  const errMsg = e => {
+    const m = (e && (e.message || e.code)) || String(e);
+    return e && e.code === 'forbidden' ? `${m}\nA widget runs only what Krust runs without asking: SELECT that calls no function acting on the server.` : m;
+  };
+  const conn = CONFIG.connection;
+  const pick = (id, v, fallback) => { const ok = [...$(id).options].some(o => +o.value === +v); $(id).value = String(ok ? +v : fallback); };
+  pick('every', CONFIG.every, 5); pick('win', CONFIG.window, 900);
+
+  let own = 0;
+  async function query(sql) {
+    own++;   // each call runs in its own read-only transaction, which Postgres counts as one rollback
+    const r = await krust.call('krust_plugin__postgres__query', { sql, target: conn });
+    if (typeof r === 'string') throw new Error(r);
+    if (r && r.error) throw new Error(typeof r.error === 'string' ? r.error : JSON.stringify(r.error));
+    const v = r?.rows?.[0]?.[0];
+    return typeof v === 'string' ? JSON.parse(v) : v;
+  }
+
+  // The statistics views differ by version, and a standby has no current WAL position: ask once, then
+  // build the one statement this server can run.
+  function snapshotSql({ ver, standby }) {
+    const wal = ver >= 140000 ? `(SELECT json_build_object('bytes', wal_bytes) FROM pg_stat_wal)` : 'NULL';
+    const ckpt = ver >= 170000 ? `(SELECT json_build_object('timed', num_timed, 'req', num_requested) FROM pg_stat_checkpointer)`
+      : `(SELECT json_build_object('timed', checkpoints_timed, 'req', checkpoints_req) FROM pg_stat_bgwriter)`;
+    const repl = standby
+      ? `json_build_object('standby', true, 'delay', CASE WHEN pg_last_wal_receive_lsn() = pg_last_wal_replay_lsn() THEN 0 ELSE extract(epoch FROM clock_timestamp() - pg_last_xact_replay_timestamp())::float8 END)`
+      : `(SELECT json_build_object('standby', false, 'n', count(*), 'lag', max(pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn))) FROM pg_stat_replication)`;
+    const maxT = Math.max(1, Math.min(200, Math.floor(+CONFIG.maxTables) || 30));
+    return `SELECT json_build_object(
+ 'now', extract(epoch FROM clock_timestamp()),
+ 'db_name', current_database(), 'ver', split_part(version(), ' ', 2),
+ 'db_size', pg_database_size(current_database()),
+ 'db', (SELECT json_build_object('commit', sum(xact_commit), 'rollback', sum(xact_rollback), 'blks_read', sum(blks_read), 'blks_hit', sum(blks_hit),
+     'returned', sum(tup_returned), 'fetched', sum(tup_fetched), 'inserted', sum(tup_inserted), 'updated', sum(tup_updated), 'deleted', sum(tup_deleted),
+     'temp_bytes', sum(temp_bytes), 'temp_files', sum(temp_files), 'deadlocks', sum(deadlocks)) FROM pg_stat_database),
+ 'lockwait', (SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid()),
+ 'waiting', (SELECT count(*) FROM pg_stat_activity WHERE wait_event IS NOT NULL AND state = 'active' AND backend_type = 'client backend' AND pid <> pg_backend_pid()),
+ 'waits', (SELECT coalesce(json_object_agg(w, n), '{}') FROM (SELECT wait_event_type || ':' || wait_event w, count(*) n FROM pg_stat_activity WHERE wait_event IS NOT NULL AND state = 'active' AND backend_type = 'client backend' AND pid <> pg_backend_pid() GROUP BY 1 ORDER BY 2 DESC LIMIT 6) s),
+ 'locks', (SELECT json_build_object('held', count(*) FILTER (WHERE granted), 'waiting', count(*) FILTER (WHERE NOT granted)) FROM pg_locks WHERE pid IS DISTINCT FROM pg_backend_pid()),
+ 'oldest_xact', (SELECT max(extract(epoch FROM clock_timestamp() - xact_start))::float8 FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid() AND xact_start IS NOT NULL),
+ 'wal', ${wal},
+ 'ckpt', ${ckpt},
+ 'repl', ${repl},
+ 'tables', (SELECT coalesce(json_agg(tt), '[]') FROM (SELECT schemaname || '.' || relname AS name, seq_scan, coalesce(idx_scan, 0) AS idx_scan, seq_tup_read, coalesce(idx_tup_fetch, 0) AS idx_tup_fetch,
+     n_tup_ins, n_tup_upd, n_tup_del, n_live_tup, n_dead_tup FROM pg_stat_user_tables
+     ORDER BY seq_tup_read + coalesce(idx_tup_fetch, 0) + n_tup_ins + n_tup_upd + n_tup_del DESC LIMIT ${maxT}) tt)
+) AS s`;
+  }
+
+  let SNAP = null, prev = null, paused = false, timer = null, gen = 0;
+  const H = { t: [], returned: [], fetched: [], inserted: [], updated: [], deleted: [], hit: [], wal: [], temp: [], waiting: [], lockwait: [] };
+
+  // ---- charts ----
+  const plots = {};
+  const sizeOf = el => ({ width: Math.max(100, el.clientWidth), height: Math.max(60, el.clientHeight - (el.querySelector('.u-legend')?.offsetHeight || 22)) });
+  const axisX = () => ({ stroke: T()['--krust-muted'], grid: { stroke: T()['--krust-grid'], width: 1 }, ticks: { show: false }, size: 20 });
+  const axisY = (fmt, extra = {}) => ({ stroke: T()['--krust-muted'], grid: { stroke: T()['--krust-grid'], width: 1 }, ticks: { show: false }, size: 44, values: (u, v) => v.map(fmt), ...extra });
+  const zero = { range: (u, mn, mx) => [0, mx > 0 ? mx * 1.15 : 1] };
+  const S = (label, i, extra = {}) => ({ label, stroke: T()['--krust-series-' + i], width: 1.5, points: { show: false }, ...extra });
+  const DEFS = {
+    rows: () => ({ scales: { y: zero }, axes: [axisX(), axisY(num)], series: [{}, ...['returned', 'fetched', 'inserted', 'updated', 'deleted'].map((l, i) => S(l, [1, 2, 3, 4, 6][i], { value: (u, v) => num(v) }))] }),
+    hit: () => ({ scales: { y: { range: (u, mn, mx) => [Math.max(0, Math.min(90, Math.floor((mn ?? 90) - 2))), 100] } }, axes: [axisX(), axisY(v => v + '%', { size: 38 })], series: [{}, S('cache hit', 3, { value: (u, v) => v == null ? '–' : v.toFixed(1) + '%' })] }),
+    io: () => ({ scales: { y: { range: (u, mn, mx) => [0, mx > 0 ? mx * 1.15 : 1024] } }, axes: [axisX(), axisY(v => bytes(v), { size: 56 })], series: [{}, S('WAL', 4, { value: (u, v) => bytes(v) + '/s' }), S('temp files', 6, { value: (u, v) => bytes(v) + '/s' })] }),
+    wait: () => ({ scales: { y: { range: (u, mn, mx) => [0, Math.max(4, Math.ceil(mx * 1.2))] } }, axes: [axisX(), axisY(v => String(v), { incrs: [1, 2, 5, 10, 20, 50, 100, 200, 500] })], series: [{}, S('waiting', 5, { value: (u, v) => v ?? '–' }), S('on a lock', 6, { value: (u, v) => v ?? '–' })] }),
+  };
+  const DATA = {
+    rows: () => [H.t, H.returned, H.fetched, H.inserted, H.updated, H.deleted],
+    hit: () => [H.t, H.hit],
+    io: () => [H.t, H.wal, H.temp],
+    wait: () => [H.t, H.waiting, H.lockwait],
+  };
+  function draw() {
+    if (H.t.length < 2) return;
+    for (const k in DEFS) {
+      const el = $('c-' + k);
+      if (!plots[k]) {
+        plots[k] = new uPlot({ ...sizeOf(el), legend: { show: true, live: false }, cursor: { y: false }, ...DEFS[k]() }, DATA[k](), el);
+        plots[k].setSize(sizeOf(el));   // shrink once the legend's real height is known
+      } else {
+        plots[k].setData(DATA[k]());
+        const want = sizeOf(el);   // the legend can wrap onto more lines as its values change
+        if (want.width !== plots[k].width || want.height !== plots[k].height) plots[k].setSize(want);
+      }
+    }
+  }
+  const dropPlots = () => { for (const k in plots) { plots[k].destroy(); delete plots[k]; } };
+  window.addEventListener('resize', () => { for (const k in plots) plots[k].setSize(sizeOf($('c-' + k))); });
+  krust.onThemeChange(() => { dropPlots(); draw(); });
+
+  // ---- polling ----
+  async function tick(myGen) {
+    if (paused || myGen !== gen) return;
+    const t0 = performance.now();
+    try {
+      if (!SNAP) {
+        const v = await query(`SELECT json_build_object('ver', current_setting('server_version_num')::int, 'standby', pg_is_in_recovery()) AS v`);
+        SNAP = snapshotSql(v);
+      }
+      const s = await query(SNAP);
+      if (myGen !== gen) return;
+      s.own = own;
+      $('error').textContent = ''; $('dot').className = 'dot ' + (paused ? 'paused' : 'live');
+      $('sub').textContent = `${conn} · ${s.db_name} · PostgreSQL ${s.ver} · ${Math.round(performance.now() - t0)} ms/poll`;
+      apply(s);
+    } catch (e) {
+      if (myGen !== gen) return;
+      $('error').textContent = `${conn}: ${errMsg(e)}`; $('dot').className = 'dot err';
+    }
+    timer = setTimeout(() => tick(myGen), Math.max(500, +$('every').value * 1000 - (performance.now() - t0)));
+  }
+  function restart() { clearTimeout(timer); gen++; tick(gen); }
+
+  function apply(s) {
+    let tps = null, rowsRate = null, hit = null, wal = null;
+    // A counter that went down (statistics reset, a database dropped): skip this sample.
+    const dropped = prev && (['commit', 'rollback', 'blks_read', 'blks_hit', 'returned', 'fetched', 'inserted', 'updated', 'deleted', 'temp_bytes', 'deadlocks'].some(k => +s.db[k] < +prev.db[k]) || (s.wal && prev.wal && +s.wal.bytes < +prev.wal.bytes));
+    if (prev && !dropped && s.now > prev.now) {
+      const dt = s.now - prev.now;
+      const r = k => Math.max(0, (+s.db[k] - +prev.db[k]) / dt);
+      // This widget's own polls are read-only transactions, each counted as one rollback.
+      const rollback = Math.max(0, (+s.db.rollback - +prev.db.rollback) - (s.own - prev.own)) / dt;
+      const commit = r('commit');
+      const dh = +s.db.blks_hit - +prev.db.blks_hit, dr = +s.db.blks_read - +prev.db.blks_read;
+      hit = dh + dr > 0 ? 100 * dh / (dh + dr) : null;
+      wal = s.wal && prev.wal ? Math.max(0, (+s.wal.bytes - +prev.wal.bytes) / dt) : null;
+      const temp = r('temp_bytes');
+      H.t.push(s.now);
+      ['returned', 'fetched', 'inserted', 'updated', 'deleted'].forEach(k => H[k].push(r(k)));
+      H.hit.push(hit); H.wal.push(wal); H.temp.push(temp); H.waiting.push(+s.waiting); H.lockwait.push(+s.lockwait);
+      const win = +$('win').value;
+      while (H.t.length && H.t[0] < s.now - win) for (const k in H) H[k].shift();
+
+      tps = commit + rollback;
+      set('s-tps', num(tps));
+      det('d-tps', `${num(commit)} commit · ${num(rollback)} rollback`, rollback > commit * .1 && rollback > .5 ? 'warn' : '');
+      const writes = r('inserted') + r('updated') + r('deleted');
+      rowsRate = r('returned') + r('fetched') + writes;
+      set('s-rows', num(rowsRate));
+      det('d-rows', `read ${num(r('returned') + r('fetched'))} · write ${num(writes)}`);
+      set('s-hit', hit == null ? 'idle' : hit.toFixed(1) + '%', hit != null && hit < 90 ? 'warn' : hit != null ? 'ok' : '');
+      det('d-hit', `${num(dr / dt)} reads/s from disk or OS cache`);
+      set('s-wal', s.wal ? bytes(wal) + '/s' : 'n/a');
+      const ckpt = s.ckpt || {}, dReq = prev.ckpt ? +ckpt.req - +prev.ckpt.req : 0;
+      det('d-wal', `${s.wal ? '' : 'needs Postgres 14 · '}checkpoints ${num(+ckpt.timed)} timed, ${num(+ckpt.req)} requested${temp > 0 ? ` · temp ${bytes(temp)}/s` : ''}`, dReq > 0 ? 'warn' : '');
+      const dl = +s.db.deadlocks - +prev.db.deadlocks;
+      if (dl > 0) det('d-lock', `${dl} new deadlock${dl === 1 ? '' : 's'}`, 'bad');
+    }
+    // tiles that need no delta
+    set('s-lock', String(s.locks.waiting), +s.locks.waiting ? 'bad' : 'ok');
+    if (!prev || +s.db.deadlocks === +prev.db.deadlocks) det('d-lock', `not granted · ${num(+s.locks.held)} held · ${num(+s.db.deadlocks)} deadlocks since reset`);
+    set('s-xact', dur(s.oldest_xact), s.oldest_xact > 300 ? 'bad' : s.oldest_xact > 30 ? 'warn' : '');
+    det('d-xact', 'oldest open transaction');
+    const rp = s.repl || {};
+    if (rp.standby) { set('s-repl', dur(rp.delay), rp.delay > 300 ? 'bad' : rp.delay > 30 ? 'warn' : ''); det('d-repl', 'standby · 0 when caught up, else age of the last replayed transaction'); }
+    else { set('s-repl', +rp.n ? (rp.lag == null ? 'n/a' : bytes(+rp.lag)) : 'none', +rp.lag > 1 << 30 ? 'bad' : +rp.lag > 64 << 20 ? 'warn' : ''); det('d-repl', +rp.n ? `${rp.n} standby${+rp.n === 1 ? '' : 's'} · ${rp.lag == null ? 'lag not visible to this login' : 'largest replay lag'}` : 'no standby streams from here'); }
+    set('s-db', bytes(+s.db_size));
+    det('d-db', `${s.db_name}, the connection's database`);
+    const w = Object.entries(s.waits || {});
+    $('waits').textContent = w.length ? w.map(([k, n]) => `${k} ×${n}`).join(' · ') : '';
+
+    // per-table rates, in the connection's database only
+    const pt = prev ? Object.fromEntries(prev.tables.map(t => [t.name, t])) : {};
+    const dt = prev ? s.now - prev.now : 0;
+    const rows = s.tables.map(t => {
+      const p = pt[t.name]; const rr = k => p && dt > 0 ? Math.max(0, (+t[k] - +p[k]) / dt) : null;
+      return { ...t, read: p ? rr('seq_tup_read') + rr('idx_tup_fetch') : null, write: p ? rr('n_tup_ins') + rr('n_tup_upd') + rr('n_tup_del') : null, seq: rr('seq_scan'), idx: rr('idx_scan'),
+        deadPct: +t.n_live_tup + +t.n_dead_tup ? 100 * t.n_dead_tup / (+t.n_live_tup + +t.n_dead_tup) : 0 };
+    }).sort((a, b) => ((b.read || 0) + (b.write || 0)) - ((a.read || 0) + (a.write || 0)));
+    $('tab-title').textContent = `Table activity / s in ${s.db_name}`;
+    $('tab-sub').textContent = s.tables.length >= (+CONFIG.maxTables || 30) ? `the ${s.tables.length} busiest since statistics were reset` : '';
+    $('t-tab').innerHTML = rows.length
+      ? `<table><tr><th>table</th><th class="n">read/s</th><th class="n">write/s</th><th class="n">seq scan/s</th><th class="n">idx scan/s</th><th class="n">rows</th><th class="n">dead</th></tr>${rows.map(t => `<tr><td title="${esc(t.name)}">${esc(t.name)}</td><td class="n">${num(t.read)}</td><td class="n">${num(t.write)}</td><td class="n ${t.seq > 1 && +t.n_live_tup > 10000 ? 'warn' : ''}">${num(t.seq)}</td><td class="n">${num(t.idx)}</td><td class="n">${num(+t.n_live_tup)}</td><td class="n ${t.deadPct > 20 && +t.n_dead_tup > 1000 ? 'warn' : ''}">${t.deadPct.toFixed(0)}%</td></tr>`).join('')}</table>`
+      : '<div class="empty">No user tables in this database.</div>';
+
+    prev = s;
+    draw();
+    const busiest = rows[0] && (rows[0].read || rows[0].write) ? `; busiest table ${quoted(rows[0].name)} (${num(rows[0].read)} read/s, ${num(rows[0].write)} write/s)` : '';
+    krust.report({ text: `Postgres server ${quoted(conn)}, all databases: ${tps == null ? 'measuring' : `${num(tps)} TPS, ${num(rowsRate)} rows/s, cache hit ${hit == null ? 'n/a' : hit.toFixed(1) + '%'}, WAL ${wal == null ? 'n/a' : bytes(wal) + '/s'}`}, ${s.locks.waiting} locks not granted, oldest transaction ${dur(s.oldest_xact)}${busiest}` });
+  }
+
+  // ---- controls ----
+  $('pause').onclick = () => {
+    paused = !paused;
+    $('pause').textContent = paused ? '▶ resume' : '❚❚ pause';
+    $('dot').className = 'dot ' + (paused ? 'paused' : 'live');
+    if (!paused) { prev = null; restart(); }   // drop the gap so rates stay honest
+  };
+  $('every').onchange = restart;
+  $('win').onchange = () => draw();
+  restart();
+})();
+</script>
+</body></html>

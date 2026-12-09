@@ -1,0 +1,22 @@
+{
+  "title": "Postgres monitor",
+  "description": "Throughput, cache hit, WAL, locks, replication and the busiest tables of one Postgres server, over the last 5 to 30 minutes.",
+  "requires": { "krust": 1, "connectors": { "postgres": 1 } },
+  "params": {
+    "connection": { "type": "connection", "connector": "postgres", "label": "Postgres" },
+    "every": { "type": "number", "label": "Seconds between polls (2, 5, 10 or 30)", "default": 5 },
+    "window": { "type": "number", "label": "Seconds of chart history (300, 900 or 1800)", "default": 900 },
+    "maxTables": { "type": "number", "label": "Busiest tables listed at most", "default": 30 }
+  },
+  "reads": {
+    "krust_plugin__postgres__query": [
+      "current_setting: server_version_num, and pg_is_in_recovery(), once",
+      "pg_stat_database (sums over all databases) and pg_database_size of the connection's database",
+      "pg_stat_activity and pg_locks (counts and wait event names, no statements)",
+      "pg_stat_wal (Postgres 14 and later), and pg_stat_checkpointer (17 and later) or pg_stat_bgwriter",
+      "pg_stat_replication, or pg_last_xact_replay_timestamp() on a standby",
+      "pg_stat_user_tables of the connection's database"
+    ]
+  },
+  "maintainer": "krust"
+}

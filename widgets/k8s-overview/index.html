@@ -1,0 +1,297 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="_lib/uPlot.min.css">
+<script src="_lib/uPlot.iife.min.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; color: var(--krust-fg); font: 12px var(--krust-font); overflow: hidden; }
+  body { display: flex; flex-direction: column; padding: 10px 12px; box-sizing: border-box; gap: 8px; -webkit-user-select: none; user-select: none; cursor: default; }
+  * { box-sizing: border-box; }
+  header { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  h1 { font-size: 14px; margin: 0; white-space: nowrap; }
+  .sub { color: var(--krust-muted); font: 11px var(--krust-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #6fd08c; display: inline-block; animation: pulse 1.6s ease-in-out infinite; flex: none; }
+  .dot.bad { background: #ff8a84; animation: none; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  #error { color: #ff8a84; font: 11px var(--krust-mono); }
+  #error:empty, #missing:empty { display: none; }
+  #missing { color: #f5c26b; font: 11px var(--krust-mono); }
+  .bad { color: #ff8a84; } .warn { color: #f5c26b; } .ok { color: #6fd08c; }
+
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 8px; flex: none; }
+  .stat { border: 1px solid var(--krust-grid); border-radius: 8px; padding: 5px 9px; background: color-mix(in srgb, var(--krust-fg) 3%, transparent); min-width: 0; }
+  .stat .k { color: var(--krust-muted); font-size: 9.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat .v { font: 600 17px var(--krust-mono); white-space: nowrap; }
+  .stat .d { color: var(--krust-muted); font: 10px var(--krust-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* The charts and tables keep the room they need; in a small tile this area scrolls. */
+  .main { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+  .row { flex: 1 0 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); grid-auto-rows: minmax(160px, 1fr); gap: 8px; }
+  .card { display: flex; flex-direction: column; min-height: 0; min-width: 0; border: 1px solid var(--krust-grid); border-radius: 8px; padding: 6px 10px; }
+  .ch { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+  .ch b { color: var(--krust-muted); font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; }
+  .ch span { margin-left: auto; color: var(--krust-muted); font: 10.5px var(--krust-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lg { color: var(--krust-muted); font: 10px var(--krust-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 2px 0; }
+  .lg span { margin-right: 8px; } .lg i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 3px; vertical-align: -1px; }
+  .chart { flex: 1; min-height: 0; }
+  .scroll { flex: 1; min-height: 0; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font: 11px var(--krust-mono); }
+  th { text-align: left; color: var(--krust-muted); font-weight: 500; position: sticky; top: 0; background: var(--krust-bg); padding: 2px 4px; }
+  td { padding: 2px 4px; border-top: 1px solid var(--krust-grid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 170px; }
+  td.n, th.n { text-align: right; }
+  .empty { color: var(--krust-muted); padding: 6px 2px; }
+</style></head>
+<body>
+  <header><h1>Kubernetes overview</h1><span class="dot" id="dot"></span><span class="sub" id="sub">loading…</span></header>
+  <div id="error"></div>
+  <div id="missing"></div>
+  <div class="stats">
+    <div class="stat"><div class="k">Nodes ready</div><div class="v" id="s-nodes">–</div><div class="d" id="d-nodes"></div></div>
+    <div class="stat"><div class="k">Pods running</div><div class="v" id="s-pods">–</div><div class="d" id="d-pods"></div></div>
+    <div class="stat"><div class="k">Deployments</div><div class="v" id="s-deploy">–</div><div class="d" id="d-deploy"></div></div>
+    <div class="stat"><div class="k">STS + DS</div><div class="v" id="s-sts">–</div><div class="d" id="d-sts"></div></div>
+    <div class="stat"><div class="k" id="k-restarts">Restarts</div><div class="v" id="s-restarts">–</div><div class="d" id="d-restarts"></div></div>
+    <div class="stat"><div class="k">CPU requested</div><div class="v" id="s-reqcpu">–</div><div class="d" id="d-reqcpu"></div></div>
+    <div class="stat"><div class="k">Mem requested</div><div class="v" id="s-reqmem">–</div><div class="d" id="d-reqmem"></div></div>
+    <div class="stat"><div class="k">PVC bound</div><div class="v" id="s-pvc">–</div><div class="d" id="d-pvc"></div></div>
+  </div>
+  <div class="main">
+    <div class="row">
+      <div class="card"><div class="ch"><b>CPU by namespace (cores)</b><span id="h-cpu"></span></div><div class="lg" id="l-cpu"></div><div class="chart" id="c-cpu"></div></div>
+      <div class="card"><div class="ch"><b>Memory by namespace (working set)</b><span id="h-mem"></span></div><div class="lg" id="l-mem"></div><div class="chart" id="c-mem"></div></div>
+    </div>
+    <div class="row">
+      <div class="card"><div class="ch"><b>Needs attention</b><span id="n-issues"></span></div><div class="scroll" id="t-issues"></div></div>
+      <div class="card"><div class="ch"><b>Top pods by CPU</b></div><div class="scroll" id="t-top"></div></div>
+    </div>
+  </div>
+<script>
+// Needs: Prometheus with kube-state-metrics 2 or later (kube_*) for nodes, pods, workloads and requests,
+// and cAdvisor (container_*, scraped from the kubelet) for usage. Reads only from Prometheus.
+// Defaults: the cluster's Prometheus from Krust Settings. Values Krust fills in from widget.json's params come last.
+const CONFIG = {
+  // Where Prometheus is, as krust.prometheus takes it: { kubernetes_service: { namespace, service, port } }
+  // or { endpoint }. null: the cluster's Prometheus from Krust Settings.
+  prometheus: null,
+  container: 'container!="",container!="POD"',   // cAdvisor series of real containers, not the pod's sandbox
+  window: '1h',          // restarts are counted over this window
+  range: 3600, step: 60, // seconds of history in the charts, and between their points
+  refresh: '30s',
+  topNamespaces: 6,      // namespaces drawn in each chart; the rest are summed as "other"
+  topPods: 10,           // pods in Top pods by CPU
+  maxIssues: 50,         // rows at most per kind of issue
+  throttle: 0.25,        // CPU throttled in more than this share of periods is an issue
+  ...((window.krust && krust.config) || {}),
+};
+
+(async () => {
+  await krust.ready;
+  const $ = id => document.getElementById(id);
+  const T = () => krust.theme;
+  const target = CONFIG.prometheus, C = CONFIG.container, W = CONFIG.window;
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // Names come from the cluster, and anyone who can create a namespace or a pod picks them. krust.report's
+  // text goes back to Claude: quote names, short and in a plain character set, so they read as data.
+  const quoted = s => JSON.stringify(String(s).replace(/[^\w.:\/@#{}-]/g, '?').slice(0, 60));
+  const bytes = v => { if (v == null || isNaN(v)) return '–'; const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB']; let i = 0; while (Math.abs(v) >= 1024 && i < u.length - 1) { v /= 1024; i++; } return (i ? v.toFixed(v < 10 ? 1 : 0) : Math.round(v)) + ' ' + u[i]; };
+  const cores = v => v == null || isNaN(v) ? '–' : v < 1 ? Math.round(v * 1000) + 'm' : v.toFixed(2);
+  const pct = v => v == null || isNaN(v) ? '–' : Math.round(100 * v) + '%';
+  const int = v => v == null || isNaN(v) ? '–' : String(Math.round(v));
+  const errs = {};
+  const showErr = () => { const m = Object.values(errs).join(' · '); $('error').textContent = m; $('dot').className = 'dot' + (m ? ' bad' : ''); };
+  $('k-restarts').textContent = `Restarts ${W}`;
+  $('sub').textContent = `pods · workloads · requests · every ${CONFIG.refresh}`;
+
+  // Several aggregates in one query: each is tagged with a label k, so one request per refresh brings them all,
+  // and a metric family Prometheus does not have just leaves its keys out.
+  const tag = (k, expr) => `label_replace(${expr}, "k", "${k}", "", "")`;
+  const byK = r => { const m = {}; for (const x of r) (m[x.metric.k] ||= []).push(x); return m; };
+  const one = (m, k) => m[k] ? +m[k][0].value[1] : null;
+  const byLabel = (m, k, l) => Object.fromEntries((m[k] || []).map(x => [x.metric[l], +x.value[1]]));
+  function watch(key, query, onData, onErr) {
+    return krust.prometheus.query({ query, refresh: CONFIG.refresh, target },
+      d => { delete errs[key]; showErr(); onData(byK(d.result || [])); },
+      e => { errs[key] = `${key}: ${e.message || e.code}`; showErr(); onErr && onErr(); });
+  }
+  const set = (id, v, cls) => { const el = $(id); el.textContent = v; el.className = 'v' + (cls ? ' ' + cls : ''); };
+  const st = {};
+
+  // ---- what is missing ------------------------------------------------------------------------------
+  function missing() {
+    const m = [];
+    if (st.ksm === false) m.push('No kube-state-metrics series (kube_*): nodes, pods, workloads, requests and most checks stay empty.');
+    if (st.cadvisor === false) m.push('No cAdvisor series (container_*): usage, the charts, top pods and CPU throttling stay empty.');
+    $('missing').textContent = m.join(' ');
+  }
+
+  // ---- stat tiles -------------------------------------------------------------------------------------
+  const RUNNING = '(max by (namespace, pod) (kube_pod_status_phase{phase=~"Pending|Running"}) == 1)';
+  const TILES = [
+    tag('nodes', 'count(kube_node_info)'),
+    tag('ready', 'sum(kube_node_status_condition{condition="Ready",status="true"})'),
+    tag('pressure', 'sum by (condition) (kube_node_status_condition{condition=~"MemoryPressure|DiskPressure|PIDPressure",status="true"}) > 0'),
+    tag('phase', 'sum by (phase) (kube_pod_status_phase)'),
+    tag('depAvail', 'sum(kube_deployment_status_replicas_available)'),
+    tag('depSpec', 'sum(kube_deployment_spec_replicas)'),
+    tag('depCount', 'count(kube_deployment_spec_replicas)'),
+    tag('depBad', 'count((kube_deployment_spec_replicas - kube_deployment_status_replicas_available) > 0)'),
+    tag('stsReady', 'sum(kube_statefulset_status_replicas_ready)'),
+    tag('stsSpec', 'sum(kube_statefulset_replicas)'),
+    tag('stsCount', 'count(kube_statefulset_replicas)'),
+    tag('dsReady', 'sum(kube_daemonset_status_number_ready)'),
+    tag('dsSpec', 'sum(kube_daemonset_status_desired_number_scheduled)'),
+    tag('dsCount', 'count(kube_daemonset_status_desired_number_scheduled)'),
+    tag('restarts', `sum(increase(kube_pod_container_status_restarts_total[${W}]))`),
+    tag('restartPods', `count(sum by (namespace, pod) (increase(kube_pod_container_status_restarts_total[${W}])) >= 1)`),
+    // Requests of pods that hold them: Pending or Running, not finished jobs.
+    tag('req', `sum by (resource) (kube_pod_container_resource_requests{resource=~"cpu|memory"} * on (namespace, pod) group_left() ${RUNNING})`),
+    tag('alloc', 'sum by (resource) (kube_node_status_allocatable{resource=~"cpu|memory"})'),
+    tag('useCpu', `sum(rate(container_cpu_usage_seconds_total{${C}}[5m]))`),
+    tag('useMem', `sum(container_memory_working_set_bytes{${C}})`),
+    tag('pvc', 'sum by (phase) (kube_persistentvolumeclaim_status_phase)'),
+  ].join(' or ');
+  watch('tiles', TILES, m => {
+    st.ksm = 'nodes' in m; st.cadvisor = 'useCpu' in m || 'useMem' in m; missing();
+    if (st.ksm) {
+      const total = one(m, 'nodes'), ready = one(m, 'ready') ?? 0;
+      st.nodes = `${int(ready)}/${int(total)}`;
+      set('s-nodes', st.nodes, ready < total ? 'bad' : 'ok');
+      const p = (m.pressure || []).map(x => x.metric.condition);
+      $('d-nodes').textContent = p.length ? p.join(', ') : 'no pressure'; $('d-nodes').className = 'd' + (p.length ? ' bad' : '');
+      const ph = st.phase = byLabel(m, 'phase', 'phase');
+      const off = (ph.Pending || 0) + (ph.Failed || 0) + (ph.Unknown || 0);
+      set('s-pods', int(ph.Running || 0), off ? 'warn' : 'ok');
+      $('d-pods').textContent = `${int(ph.Pending || 0)} pending · ${int(ph.Failed || 0)} failed · ${int(ph.Succeeded || 0)} done`;
+      const da = one(m, 'depAvail') ?? 0, ds = one(m, 'depSpec') ?? 0, bad = one(m, 'depBad') ?? 0;
+      st.deploy = `${int(da)}/${int(ds)}`;
+      set('s-deploy', st.deploy, bad ? 'bad' : 'ok');
+      $('d-deploy').textContent = `${int(one(m, 'depCount') ?? 0)} deployments${bad ? ` · ${int(bad)} degraded` : ''}`;
+      const wr = (one(m, 'stsReady') ?? 0) + (one(m, 'dsReady') ?? 0), wd = (one(m, 'stsSpec') ?? 0) + (one(m, 'dsSpec') ?? 0);
+      set('s-sts', `${int(wr)}/${int(wd)}`, wr < wd ? 'bad' : 'ok');
+      $('d-sts').textContent = `${int(one(m, 'stsCount') ?? 0)} sts · ${int(one(m, 'dsCount') ?? 0)} ds`;
+      st.restarts = Math.round(one(m, 'restarts') ?? 0);
+      set('s-restarts', String(st.restarts), st.restarts ? 'warn' : 'ok');
+      $('d-restarts').textContent = `in ${int(one(m, 'restartPods') ?? 0)} pod(s)`;
+      const pv = byLabel(m, 'pvc', 'phase'), pvTotal = Object.values(pv).reduce((a, b) => a + b, 0);
+      set('s-pvc', `${int(pv.Bound || 0)}/${int(pvTotal)}`, (pv.Bound || 0) < pvTotal ? 'warn' : 'ok');
+      $('d-pvc').textContent = `${int(pv.Pending || 0)} pending · ${int(pv.Lost || 0)} lost`;
+    }
+    const req = byLabel(m, 'req', 'resource'), alloc = byLabel(m, 'alloc', 'resource');
+    const useCpu = one(m, 'useCpu'), useMem = one(m, 'useMem');
+    st.reqCpu = alloc.cpu ? (req.cpu || 0) / alloc.cpu : null; st.reqMem = alloc.memory ? (req.memory || 0) / alloc.memory : null;
+    const lvl = v => v == null ? '' : v > .9 ? 'bad' : v > .75 ? 'warn' : '';
+    set('s-reqcpu', pct(st.reqCpu), lvl(st.reqCpu)); set('s-reqmem', pct(st.reqMem), lvl(st.reqMem));
+    $('d-reqcpu').textContent = `${cores(req.cpu)} of ${cores(alloc.cpu)}${useCpu != null ? ` · use ${cores(useCpu)}` : ''}`;
+    $('d-reqmem').textContent = `${bytes(req.memory)} of ${bytes(alloc.memory)}${useMem != null ? ` · use ${bytes(useMem)}` : ''}`;
+    report();
+  });
+
+  // ---- charts: CPU and memory by namespace ------------------------------------------------------------
+  const charts = {
+    cpu: { el: $('c-cpu'), lg: $('l-cpu'), hover: $('h-cpu'), fmt: cores, query: `sum by (namespace) (rate(container_cpu_usage_seconds_total{${C}}[5m]))` },
+    mem: { el: $('c-mem'), lg: $('l-mem'), hover: $('h-mem'), fmt: bytes, query: `sum by (namespace) (container_memory_working_set_bytes{${C}})` },
+  };
+  const size = c => ({ width: Math.max(100, c.el.clientWidth), height: Math.max(60, c.el.clientHeight) });
+  const latest = vals => { for (let i = vals.length - 1; i >= 0; i--) if (vals[i] != null) return vals[i]; return 0; };
+  function draw(c) {
+    if (!c.data) return;
+    const { times, series } = krust.prometheus.align(c.data, 'namespace');
+    // The namespaces using most now, each in its own colour; the rest summed as one line, so the colours stay put.
+    const ranked = [...series].sort((a, b) => latest(b.values) - latest(a.values));
+    const n = Math.max(1, Math.floor(+CONFIG.topNamespaces) || 6);
+    const shown = ranked.slice(0, n).map((s, i) => ({ label: s.label || '(none)', values: s.values, color: `--krust-series-${i % 8 + 1}` }));
+    const rest = ranked.slice(n);
+    if (rest.length) shown.push({ label: `${rest.length} other`, color: '--krust-muted', values: times.map((_, i) => rest.reduce((t, s) => s.values[i] == null ? t : (t ?? 0) + s.values[i], null)) });
+    if (c.plot) { c.plot.destroy(); c.plot = null; }
+    if (!shown.length) { c.el.innerHTML = '<div class="empty">No data.</div>'; c.lg.innerHTML = ''; return; }
+    c.el.innerHTML = '';
+    const th = T(), mono = th['--krust-mono'] || 'monospace';
+    const ax = { stroke: th['--krust-muted'], grid: { stroke: th['--krust-grid'], width: 1 }, ticks: { show: false }, font: `10px ${mono}` };
+    c.plot = new uPlot({
+      ...size(c), legend: { show: false }, padding: [6, 6, 0, 0],
+      cursor: { drag: { x: false, y: false }, points: { size: 5 } },
+      scales: { y: { range: (u, mn, mx) => [0, (mx || 0) * 1.1 || 1] } },
+      axes: [{ ...ax, space: 80, values: (u, v) => v.map(t => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) },
+             { ...ax, size: 52, values: (u, v) => v.map(c.fmt) }],
+      series: [{}, ...shown.map(s => ({ label: s.label, stroke: th[s.color], width: 1.5, points: { show: false } }))],
+      hooks: { setCursor: [u => { const i = u.cursor.idx; if (i == null) { c.hover.textContent = ''; return; }
+        const vals = shown.map((s, j) => [s.label, u.data[j + 1][i]]).filter(([, v]) => v != null).sort((a, b) => b[1] - a[1]);
+        c.hover.textContent = new Date(u.data[0][i] * 1000).toLocaleTimeString() + ' · ' + vals.slice(0, 3).map(([l, v]) => `${l} ${c.fmt(v)}`).join(' · '); }] },
+    }, [times, ...shown.map(s => s.values)], c.el);
+    c.lg.innerHTML = shown.map(s => `<span><i style="background:var(${s.color})"></i>${esc(s.label)}</span>`).join('');
+  }
+  for (const [key, c] of Object.entries(charts)) {
+    krust.prometheus.queryRange({ query: c.query, range: CONFIG.range, step: CONFIG.step, refresh: CONFIG.refresh, target },
+      data => { c.data = data; delete errs['chart-' + key]; showErr(); draw(c); },
+      e => { errs['chart-' + key] = `${key} chart: ${e.message || e.code}`; showErr(); });
+    new ResizeObserver(() => c.plot && c.plot.setSize(size(c))).observe(c.el);
+  }
+
+  // ---- needs attention: every check in one query --------------------------------------------------------
+  const cap = expr => `topk(${Math.max(1, Math.floor(+CONFIG.maxIssues) || 50)}, ${expr})`;
+  const ISSUES = [
+    tag('restarts', cap(`sum by (namespace, pod) (increase(kube_pod_container_status_restarts_total[${W}])) >= 1`)),
+    tag('waiting', cap('sum by (namespace, pod, reason) (kube_pod_container_status_waiting_reason{reason!~"ContainerCreating|PodInitializing"}) > 0')),
+    tag('oom', cap('sum by (namespace, pod) (kube_pod_container_status_last_terminated_reason{reason="OOMKilled"}) > 0')),
+    tag('phase', cap('sum by (namespace, pod, phase) (kube_pod_status_phase{phase=~"Pending|Failed|Unknown"}) > 0')),
+    tag('deploy', cap('sum by (namespace, deployment) (kube_deployment_spec_replicas - kube_deployment_status_replicas_available) > 0')),
+    tag('sts', cap('sum by (namespace, statefulset) (kube_statefulset_replicas - kube_statefulset_status_replicas_ready) > 0')),
+    // Failed pods of a job that later succeeded do not count.
+    tag('job', cap('sum by (namespace, job_name) (kube_job_status_failed) > 0 unless on (namespace, job_name) (kube_job_status_succeeded > 0)')),
+    tag('throttle', cap(`(sum by (namespace, pod) (rate(container_cpu_cfs_throttled_periods_total{${C}}[5m])) / sum by (namespace, pod) (rate(container_cpu_cfs_periods_total{${C}}[5m]))) > ${+CONFIG.throttle || 0.25}`)),
+  ].join(' or ');
+  // kind: our words; reason: a value from the cluster, quoted when reported.
+  const ISSUE = {
+    restarts: (x, v) => ({ obj: x.pod, kind: `${Math.round(v)} restarts in ${W}`, sev: 2 }),
+    waiting: x => ({ obj: x.pod, kind: 'waiting', reason: x.reason, sev: 3 }),
+    oom: x => ({ obj: x.pod, kind: 'last exit OOMKilled', sev: 2 }),
+    phase: x => ({ obj: x.pod, kind: 'phase', reason: x.phase, sev: 2 }),
+    deploy: (x, v) => ({ obj: 'deploy/' + x.deployment, kind: `${Math.round(v)} replica(s) unavailable`, sev: 3 }),
+    sts: (x, v) => ({ obj: 'sts/' + x.statefulset, kind: `${Math.round(v)} replica(s) not ready`, sev: 3 }),
+    job: x => ({ obj: 'job/' + x.job_name, kind: 'job failed', sev: 1 }),
+    throttle: (x, v) => ({ obj: x.pod, kind: `CPU throttled ${pct(v)}`, sev: 1 }),
+  };
+  watch('issues', ISSUES, m => {
+    const rows = Object.entries(ISSUE).flatMap(([k, f]) => (m[k] || []).map(x => ({ ns: x.metric.namespace, ...f(x.metric, +x.value[1]) }))).sort((a, b) => b.sev - a.sev);
+    st.issues = rows;
+    $('n-issues').textContent = rows.length ? `${rows.length}` : '';
+    $('t-issues').innerHTML = rows.length
+      ? `<table><tr><th>namespace</th><th>object</th><th>issue</th></tr>${rows.map(r =>
+          `<tr><td title="${esc(r.ns)}">${esc(r.ns)}</td><td title="${esc(r.obj)}">${esc(r.obj)}</td><td class="${r.sev > 1 ? 'bad' : 'warn'}">${esc(r.kind)}${r.reason ? ' ' + esc(r.reason) : ''}</td></tr>`).join('')}</table>`
+      : st.ksm === false ? '<div class="empty">Needs kube-state-metrics.</div>' : '<div class="empty ok">Nothing to flag: no restarts, waiting, pending or degraded workloads.</div>';
+    report();
+  }, () => { st.issues = null; $('n-issues').textContent = ''; $('t-issues').innerHTML = '<div class="empty">The checks could not be loaded.</div>'; report(); });
+
+  // ---- top pods: CPU, and the memory and requests of those pods only ------------------------------------
+  const TOPCPU = `topk(${Math.max(1, Math.floor(+CONFIG.topPods) || 10)}, sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{${C}}[5m])))`;
+  // A pod's request or limit is shown only when every container has one (else the sum is part of the pod's).
+  const ALL = m => `count by (namespace, pod) (kube_pod_container_resource_${m}{resource="${m === 'limits' ? 'memory' : 'cpu'}"}) >= on (namespace, pod) count by (namespace, pod) (kube_pod_container_info)`;
+  const TOP = [
+    tag('cpu', TOPCPU),
+    tag('mem', `sum by (namespace, pod) (container_memory_working_set_bytes{${C}}) and on (namespace, pod) ${TOPCPU}`),
+    tag('req', `sum by (namespace, pod) (kube_pod_container_resource_requests{resource="cpu"}) and on (namespace, pod) (${ALL('requests')}) and on (namespace, pod) ${TOPCPU}`),
+    tag('lim', `sum by (namespace, pod) (kube_pod_container_resource_limits{resource="memory"}) and on (namespace, pod) (${ALL('limits')}) and on (namespace, pod) ${TOPCPU}`),
+  ].join(' or ');
+  watch('top pods', TOP, m => {
+    const key = x => x.metric.namespace + '/' + x.metric.pod;
+    const map = k => Object.fromEntries((m[k] || []).map(x => [key(x), +x.value[1]]));
+    const mem = map('mem'), req = map('req'), lim = map('lim');
+    const rows = (m.cpu || []).map(x => ({ ns: x.metric.namespace, pod: x.metric.pod, cpu: +x.value[1], mem: mem[key(x)], req: req[key(x)], lim: lim[key(x)] })).sort((a, b) => b.cpu - a.cpu);
+    $('t-top').innerHTML = rows.length
+      ? `<table><tr><th>namespace</th><th>pod</th><th class="n">cpu</th><th class="n">req</th><th class="n">mem</th><th class="n">mem lim</th></tr>${rows.map(r =>
+          `<tr><td title="${esc(r.ns)}">${esc(r.ns)}</td><td title="${esc(r.pod)}">${esc(r.pod)}</td><td class="n ${r.req && r.cpu > r.req ? 'warn' : ''}">${cores(r.cpu)}</td><td class="n">${r.req ? cores(r.req) : '–'}</td><td class="n ${r.lim && r.mem / r.lim > 0.9 ? 'bad' : ''}">${bytes(r.mem)}</td><td class="n">${r.lim ? bytes(r.lim) : '–'}</td></tr>`).join('')}</table>`
+      : `<div class="empty">${st.cadvisor === false ? 'Needs cAdvisor.' : 'No data.'}</div>`;
+  }, () => { $('t-top').innerHTML = '<div class="empty">Top pods could not be loaded.</div>'; });
+
+  function report() {
+    const p = st.phase, n = k => int(p ? p[k] || 0 : null), issues = st.issues || [];
+    const checks = st.issues === null ? 'the checks could not be loaded'
+      : `${issues.length} issue(s)${issues.length ? ': ' + issues.slice(0, 5).map(r => `${quoted(r.ns + '/' + r.obj)} ${r.kind}${r.reason ? ' ' + quoted(r.reason) : ''}`).join('; ') : ''}`;
+    const kube = st.ksm === false
+      ? 'no kube-state-metrics series, so nodes, pods, workloads and requests are unknown'
+      : `nodes ${st.nodes ?? '–'} ready, ${n('Running')} pods running (${n('Pending')} pending, ${n('Failed')} failed), deployments ${st.deploy ?? '–'} replicas available, ${st.restarts ?? '–'} container restarts in ${W}, requests CPU ${pct(st.reqCpu)} memory ${pct(st.reqMem)} of allocatable`;
+    krust.report({ text: `Kubernetes: ${kube}; ${checks}${st.cadvisor === false ? '. No cAdvisor series, so usage is unknown' : ''}` });
+  }
+  krust.onThemeChange(() => Object.values(charts).forEach(draw));
+})();
+</script>
+</body></html>

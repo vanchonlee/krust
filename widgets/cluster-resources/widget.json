@@ -1,0 +1,20 @@
+{
+  "title": "Cluster resources",
+  "description": "CPU, memory, disk and network of the whole cluster from node-exporter: one total per resource, with an hour of history.",
+  "requires": { "krust": 1 },
+  "params": {
+    "prometheus": { "type": "prometheus", "label": "Prometheus", "default": null },
+    "fsFilter": { "type": "string", "label": "Filesystems counted as Disk (label matchers)", "default": "fstype!~\"tmpfs|overlay|squashfs|nsfs|vfat\",mountpoint=\"/\"" },
+    "netFilter": { "type": "string", "label": "Network devices counted (label matchers)", "default": "device!~\"lo|veth.*|cni.*|flannel.*|docker.*|cali.*|tunl.*|vxlan.*|kube-ipvs.*|cilium.*|lxc.*|eni.*|br-.*\"" },
+    "diskFilter": { "type": "string", "label": "Disks counted in Disk I/O (label matchers)", "default": "device!~\"dm-.*|md.*|loop.*|sr.*|ram.*\"" }
+  },
+  "reads": {
+    "prometheus": [
+      "node_cpu_seconds_total", "node_memory_MemTotal_bytes", "node_memory_MemAvailable_bytes",
+      "node_filesystem_size_bytes", "node_filesystem_avail_bytes", "node_disk_read_bytes_total",
+      "node_disk_written_bytes_total", "node_network_receive_bytes_total", "node_network_transmit_bytes_total",
+      "node_uname_info"
+    ]
+  },
+  "maintainer": "krust"
+}

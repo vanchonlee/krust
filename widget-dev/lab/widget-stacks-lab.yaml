@@ -1,0 +1,698 @@
+# Data services for testing Krust widgets and connectors, in namespace widget-lab.
+#
+#   Service (in the cluster)              What                      Login
+#   postgres.widget-lab.svc:5432          Postgres 17, db "shop"    krust / postgres-password
+#   redis.widget-lab.svc:6379             Redis 8 with a password   (default user) / redis-password
+#   redis-open.widget-lab.svc:6379        Redis 8, no login         none
+#   mongodb.widget-lab.svc:27017          MongoDB 8.0, db "shop"    krust / mongodb-password (authSource admin)
+#   kafka.widget-lab.svc:9092             Kafka 4.3 (KRaft), plain  none
+#   kafka-cluster.widget-lab.svc:9092     Kafka 4.3, 3 brokers      none
+#     Each broker advertises its pod name under a headless Service, as Strimzi and
+#     Bitnami do: kafka-cluster-<n>.kafka-cluster-headless.widget-lab.svc.cluster.local:9092
+#   opensearch.widget-lab.svc:9200        OpenSearch 3.10, HTTPS    admin / opensearch-password (self-signed demo cert)
+#
+# Passwords live in Secret widget-lab-credentials and are not in this file. Create it
+# before applying, for example:
+#   kubectl create namespace widget-lab
+#   kubectl create secret generic widget-lab-credentials -n widget-lab \
+#     --from-env-file=<file with postgres-password=, redis-password=, mongodb-password=, opensearch-password=>
+# OpenSearch's password must have upper and lower case, a digit and a symbol.
+# OpenSearch also needs vm.max_map_count >= 262144 on the node.
+#
+# Sample data is loaded once: Postgres and MongoDB from their init scripts on an empty
+# volume, Redis, Kafka and OpenSearch by the *-seed Jobs.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: widget-lab
+  labels:
+    app.kubernetes.io/part-of: widget-lab
+---
+# ---------------------------------------------------------------- Postgres
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  namespace: widget-lab
+data:
+  01-shop.sql: |
+    CREATE TABLE customers (
+      id serial PRIMARY KEY,
+      name text NOT NULL,
+      email text NOT NULL UNIQUE,
+      country text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    INSERT INTO customers (name, email, country, created_at)
+    SELECT 'Customer ' || g, 'customer' || g || '@example.test',
+           (ARRAY['VN','SG','DE','US','JP'])[1 + g % 5],
+           now() - (g || ' hours')::interval
+    FROM generate_series(1, 500) g;
+
+    CREATE TABLE orders (
+      id serial PRIMARY KEY,
+      customer_id int NOT NULL REFERENCES customers(id),
+      status text NOT NULL,
+      amount numeric(10,2) NOT NULL,
+      created_at timestamptz NOT NULL
+    );
+    INSERT INTO orders (customer_id, status, amount, created_at)
+    SELECT 1 + g % 500,
+           (ARRAY['pending','paid','shipped','refunded','failed'])[1 + g % 5],
+           round((random() * 500)::numeric, 2),
+           now() - (g || ' minutes')::interval
+    FROM generate_series(1, 5000) g;
+    CREATE INDEX orders_status_idx ON orders (status);
+    CREATE INDEX orders_created_at_idx ON orders (created_at);
+
+    CREATE VIEW daily_revenue AS
+    SELECT date_trunc('day', created_at) AS day, count(*) AS orders, sum(amount) AS revenue
+    FROM orders WHERE status IN ('paid', 'shipped')
+    GROUP BY 1 ORDER BY 1 DESC;
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-data
+  namespace: widget-lab
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: widget-lab
+  labels: {app: postgres, app.kubernetes.io/part-of: widget-lab}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: postgres}}
+  template:
+    metadata:
+      labels: {app: postgres, app.kubernetes.io/part-of: widget-lab}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          ports: [{name: postgres, containerPort: 5432}]
+          env:
+            - {name: POSTGRES_USER, value: krust}
+            - {name: POSTGRES_DB, value: shop}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: widget-lab-credentials, key: postgres-password}}
+          readinessProbe:
+            exec: {command: [sh, -c, pg_isready -U krust -d shop]}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+            - {name: init, mountPath: /docker-entrypoint-initdb.d}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: postgres-data}
+        - name: init
+          configMap: {name: postgres-init}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: widget-lab
+spec:
+  selector: {app: postgres}
+  ports: [{name: postgres, port: 5432, targetPort: postgres}]
+---
+# ---------------------------------------------------------------- Redis
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: widget-lab
+  labels: {app: redis, app.kubernetes.io/part-of: widget-lab}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: redis}}
+  template:
+    metadata:
+      labels: {app: redis, app.kubernetes.io/part-of: widget-lab}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: redis
+          image: redis:8-alpine
+          args: ["--requirepass", "$(REDIS_PASSWORD)", "--appendonly", "yes"]
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom: {secretKeyRef: {name: widget-lab-credentials, key: redis-password}}
+          ports: [{name: redis, containerPort: 6379}]
+          readinessProbe:
+            tcpSocket: {port: redis}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {memory: 256Mi}
+          volumeMounts: [{name: data, mountPath: /data}]
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: widget-lab
+spec:
+  selector: {app: redis}
+  ports: [{name: redis, port: 6379, targetPort: redis}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis-open
+  namespace: widget-lab
+  labels: {app: redis-open, app.kubernetes.io/part-of: widget-lab}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: redis-open}}
+  template:
+    metadata:
+      labels: {app: redis-open, app.kubernetes.io/part-of: widget-lab}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: redis
+          image: redis:8-alpine
+          args: ["--save", "", "--appendonly", "no", "--protected-mode", "no"]
+          ports: [{name: redis, containerPort: 6379}]
+          readinessProbe:
+            tcpSocket: {port: redis}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 128Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-open
+  namespace: widget-lab
+spec:
+  selector: {app: redis-open}
+  ports: [{name: redis, port: 6379, targetPort: redis}]
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: redis-seed
+  namespace: widget-lab
+spec:
+  backoffLimit: 6
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: OnFailure
+      enableServiceLinks: false
+      containers:
+        - name: seed
+          image: redis:8-alpine
+          env:
+            - name: REDISCLI_AUTH
+              valueFrom: {secretKeyRef: {name: widget-lab-credentials, key: redis-password}}
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              until redis-cli -h redis ping | grep -q PONG; do sleep 2; done
+              {
+                echo "SET app:version 1.4.2"
+                echo "SET app:maintenance false"
+                echo "HSET config:checkout timeoutMs 2500 retries 3 region euw1"
+                echo "HSET config:payments provider stripe currency EUR"
+                i=1
+                while [ $i -le 300 ]; do
+                  echo "SET session:$i user-$((i % 37)) EX 86400"
+                  echo "HSET user:$i name User$i country VN plan $([ $((i % 3)) -eq 0 ] && echo pro || echo free)"
+                  echo "ZADD leaderboard $((i * 7 % 1000)) user:$i"
+                  echo "LPUSH queue:emails email-$i"
+                  echo "SADD tags:active tag-$((i % 25))"
+                  echo "XADD stream:orders * orderId $i status paid amount $((i % 90 + 10))"
+                  i=$((i + 1))
+                done
+              } | redis-cli -h redis > /dev/null
+              redis-cli -h redis-open SET hello world
+              redis-cli -h redis-open HSET demo:hash a 1 b 2
+              echo "seeded: $(redis-cli -h redis DBSIZE) keys"
+          resources:
+            limits: {memory: 64Mi}
+---
+# ---------------------------------------------------------------- MongoDB
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mongodb-init
+  namespace: widget-lab
+data:
+  01-shop.js: |
+    const shop = db.getSiblingDB('shop');
+    const statuses = ['pending', 'paid', 'shipped', 'refunded', 'failed'];
+    const orders = [];
+    for (let i = 1; i <= 2000; i++) {
+      orders.push({
+        orderId: i,
+        customer: 'customer' + (i % 300),
+        status: statuses[i % 5],
+        amount: Math.round(Math.random() * 50000) / 100,
+        items: [{ sku: 'SKU-' + (i % 50), qty: 1 + (i % 3) }],
+        createdAt: new Date(Date.now() - i * 60000),
+      });
+    }
+    shop.orders.insertMany(orders);
+    shop.orders.createIndex({ status: 1 });
+    shop.orders.createIndex({ createdAt: -1 });
+    const products = [];
+    for (let i = 0; i < 50; i++) {
+      products.push({ sku: 'SKU-' + i, name: 'Product ' + i, price: (i + 1) * 3.5, stock: i * 7 });
+    }
+    shop.products.insertMany(products);
+    shop.products.createIndex({ sku: 1 }, { unique: true });
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mongodb-data
+  namespace: widget-lab
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mongodb
+  namespace: widget-lab
+  labels: {app: mongodb, app.kubernetes.io/part-of: widget-lab}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: mongodb}}
+  template:
+    metadata:
+      labels: {app: mongodb, app.kubernetes.io/part-of: widget-lab}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: mongodb
+          image: mongo:8.0
+          args: ["--wiredTigerCacheSizeGB", "0.25"]
+          env:
+            - {name: MONGO_INITDB_ROOT_USERNAME, value: krust}
+            - name: MONGO_INITDB_ROOT_PASSWORD
+              valueFrom: {secretKeyRef: {name: widget-lab-credentials, key: mongodb-password}}
+          ports: [{name: mongodb, containerPort: 27017}]
+          readinessProbe:
+            tcpSocket: {port: mongodb}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 256Mi}
+            limits: {memory: 768Mi}
+          volumeMounts:
+            - {name: data, mountPath: /data/db}
+            - {name: init, mountPath: /docker-entrypoint-initdb.d}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: mongodb-data}
+        - name: init
+          configMap: {name: mongodb-init}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongodb
+  namespace: widget-lab
+spec:
+  selector: {app: mongodb}
+  ports: [{name: mongodb, port: 27017, targetPort: mongodb}]
+---
+# ---------------------------------------------------------------- Kafka
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: kafka-data
+  namespace: widget-lab
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kafka
+  namespace: widget-lab
+  labels: {app: kafka, app.kubernetes.io/part-of: widget-lab}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: kafka}}
+  template:
+    metadata:
+      labels: {app: kafka, app.kubernetes.io/part-of: widget-lab}
+    spec:
+      # A Service named "kafka" would otherwise inject KAFKA_PORT and friends, which the
+      # image reads as broker settings.
+      enableServiceLinks: false
+      containers:
+        - name: kafka
+          image: apache/kafka:4.3.2
+          env:
+            - {name: CLUSTER_ID, value: d2lkZ2V0LWxhYi1rYWZrYQ}
+            - {name: KAFKA_NODE_ID, value: "1"}
+            - {name: KAFKA_PROCESS_ROLES, value: "broker,controller"}
+            - {name: KAFKA_LISTENERS, value: "PLAINTEXT://:9092,CONTROLLER://:9093"}
+            - {name: KAFKA_ADVERTISED_LISTENERS, value: "PLAINTEXT://kafka.widget-lab.svc.cluster.local:9092"}
+            - {name: KAFKA_CONTROLLER_LISTENER_NAMES, value: CONTROLLER}
+            - {name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP, value: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"}
+            - {name: KAFKA_CONTROLLER_QUORUM_VOTERS, value: "1@localhost:9093"}
+            - {name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR, value: "1"}
+            - {name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR, value: "1"}
+            - {name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR, value: "1"}
+            - {name: KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS, value: "0"}
+            - {name: KAFKA_LOG_DIRS, value: /var/lib/kafka/data}
+            - {name: KAFKA_HEAP_OPTS, value: "-Xms384m -Xmx384m"}
+          ports:
+            - {name: kafka, containerPort: 9092}
+          readinessProbe:
+            tcpSocket: {port: kafka}
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {memory: 1Gi}
+          volumeMounts: [{name: data, mountPath: /var/lib/kafka/data}]
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: kafka-data}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka
+  namespace: widget-lab
+spec:
+  selector: {app: kafka}
+  ports: [{name: kafka, port: 9092, targetPort: kafka}]
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kafka-seed
+  namespace: widget-lab
+spec:
+  backoffLimit: 6
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: OnFailure
+      enableServiceLinks: false
+      containers:
+        - name: seed
+          image: apache/kafka:4.3.2
+          env:
+            - {name: KAFKA_HEAP_OPTS, value: "-Xmx128m"}
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              B=kafka.widget-lab.svc.cluster.local:9092
+              K=/opt/kafka/bin
+              until $K/kafka-topics.sh --bootstrap-server $B --list > /dev/null 2>&1; do sleep 3; done
+              $K/kafka-topics.sh --bootstrap-server $B --create --if-not-exists --topic orders --partitions 3 --replication-factor 1
+              $K/kafka-topics.sh --bootstrap-server $B --create --if-not-exists --topic payments --partitions 1 --replication-factor 1
+              $K/kafka-topics.sh --bootstrap-server $B --create --if-not-exists --topic audit-log --partitions 1 --replication-factor 1 --config retention.ms=604800000
+              i=1; while [ $i -le 300 ]; do echo "order-$i:{\"orderId\":$i,\"status\":\"paid\",\"amount\":$((i % 90 + 10))}"; i=$((i + 1)); done \
+                | $K/kafka-console-producer.sh --bootstrap-server $B --topic orders --property parse.key=true --property key.separator=:
+              i=1; while [ $i -le 120 ]; do echo "{\"paymentId\":$i,\"provider\":\"stripe\",\"ok\":true}"; i=$((i + 1)); done \
+                | $K/kafka-console-producer.sh --bootstrap-server $B --topic payments
+              i=1; while [ $i -le 50 ]; do echo "{\"event\":\"login\",\"user\":\"user-$i\"}"; i=$((i + 1)); done \
+                | $K/kafka-console-producer.sh --bootstrap-server $B --topic audit-log
+              # A consumer group that has read part of "orders", so it shows lag.
+              $K/kafka-console-consumer.sh --bootstrap-server $B --topic orders --group widget-lab-reader \
+                --from-beginning --max-messages 100 > /dev/null
+              $K/kafka-consumer-groups.sh --bootstrap-server $B --describe --group widget-lab-reader
+          resources:
+            limits: {memory: 384Mi}
+---
+# ---------------------------------------------------------------- OpenSearch
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: opensearch-data
+  namespace: widget-lab
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opensearch
+  namespace: widget-lab
+  labels: {app: opensearch, app.kubernetes.io/part-of: widget-lab}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: opensearch}}
+  template:
+    metadata:
+      labels: {app: opensearch, app.kubernetes.io/part-of: widget-lab}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: opensearch
+          image: opensearchproject/opensearch:3.10.1
+          env:
+            - {name: discovery.type, value: single-node}
+            - {name: cluster.name, value: widget-lab}
+            - {name: bootstrap.memory_lock, value: "false"}
+            - {name: OPENSEARCH_JAVA_OPTS, value: "-Xms768m -Xmx768m"}
+            - name: OPENSEARCH_INITIAL_ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: widget-lab-credentials, key: opensearch-password}}
+          ports:
+            - {name: http, containerPort: 9200}
+          readinessProbe:
+            tcpSocket: {port: http}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 200m, memory: 1Gi}
+            limits: {memory: 1536Mi}
+          volumeMounts: [{name: data, mountPath: /usr/share/opensearch/data}]
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: opensearch-data}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: opensearch
+  namespace: widget-lab
+spec:
+  selector: {app: opensearch}
+  ports: [{name: http, port: 9200, targetPort: http}]
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: opensearch-seed
+  namespace: widget-lab
+spec:
+  backoffLimit: 10
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: OnFailure
+      enableServiceLinks: false
+      containers:
+        - name: seed
+          image: curlimages/curl:8.23.0
+          env:
+            - name: OS_PASSWORD
+              valueFrom: {secretKeyRef: {name: widget-lab-credentials, key: opensearch-password}}
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              OS="https://opensearch:9200"
+              c() { curl -sk -u "admin:$OS_PASSWORD" -H 'Content-Type: application/json' "$@"; }
+              until c "$OS/_cluster/health" | grep -q '"status"'; do sleep 5; done
+              c -X PUT "$OS/orders" -d '{"settings":{"number_of_replicas":0},"mappings":{"properties":{"orderId":{"type":"integer"},"status":{"type":"keyword"},"amount":{"type":"float"},"country":{"type":"keyword"},"createdAt":{"type":"date"}}}}' > /dev/null || true
+              c -X PUT "$OS/_index_template/logs" -d '{"index_patterns":["logs-*"],"template":{"settings":{"number_of_replicas":0},"mappings":{"properties":{"@timestamp":{"type":"date"},"level":{"type":"keyword"},"service":{"type":"keyword"},"message":{"type":"text"},"latencyMs":{"type":"integer"}}}}}' > /dev/null
+              now=$(date -u +%s)
+              : > /tmp/orders.ndjson
+              i=1; while [ $i -le 500 ]; do
+                case $((i % 5)) in 0) s=pending;; 1) s=paid;; 2) s=shipped;; 3) s=refunded;; *) s=failed;; esac
+                case $((i % 4)) in 0) cc=VN;; 1) cc=SG;; 2) cc=DE;; *) cc=US;; esac
+                ts=$(date -u -d "@$((now - i * 300))" +%Y-%m-%dT%H:%M:%SZ)
+                printf '{"index":{"_index":"orders","_id":"%s"}}\n{"orderId":%s,"status":"%s","amount":%s.%02d,"country":"%s","createdAt":"%s"}\n' $i $i $s $((i % 90 + 10)) $((i % 100)) $cc $ts >> /tmp/orders.ndjson
+                i=$((i + 1))
+              done
+              c -X POST "$OS/_bulk?refresh=true" --data-binary @/tmp/orders.ndjson > /dev/null
+              day=$(date -u +%Y.%m.%d)
+              : > /tmp/logs.ndjson
+              i=1; while [ $i -le 1000 ]; do
+                case $((i % 10)) in 0) l=ERROR;; 1|2) l=WARN;; *) l=INFO;; esac
+                case $((i % 3)) in 0) svc=checkout-api;; 1) svc=payments;; *) svc=gateway;; esac
+                ts=$(date -u -d "@$((now - i * 60))" +%Y-%m-%dT%H:%M:%SZ)
+                printf '{"index":{"_index":"logs-app-%s"}}\n{"@timestamp":"%s","level":"%s","service":"%s","message":"request %s handled","latencyMs":%s}\n' $day $ts $l $svc $i $((i * 37 % 1200)) >> /tmp/logs.ndjson
+                i=$((i + 1))
+              done
+              c -X POST "$OS/_bulk?refresh=true" --data-binary @/tmp/logs.ndjson > /dev/null
+              c "$OS/_cat/indices/orders,logs-*?v"
+          resources:
+            limits: {memory: 64Mi}
+---
+# ---------------------------------------------------------------- Kafka, 3 brokers
+# Three nodes that are each broker and controller (KRaft). A client bootstraps through
+# Service kafka-cluster, then gets each broker's own pod name from the metadata, so it
+# must reach kafka-cluster-0/1/2 one by one.
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka-cluster-headless
+  namespace: widget-lab
+spec:
+  clusterIP: None
+  # Brokers look each other up before any of them is ready, to form the quorum.
+  publishNotReadyAddresses: true
+  selector: {app: kafka-cluster}
+  ports:
+    - {name: kafka, port: 9092, targetPort: kafka}
+    - {name: controller, port: 9093, targetPort: controller}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka-cluster
+  namespace: widget-lab
+spec:
+  selector: {app: kafka-cluster}
+  ports: [{name: kafka, port: 9092, targetPort: kafka}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: kafka-cluster
+  namespace: widget-lab
+  labels: {app: kafka-cluster, app.kubernetes.io/part-of: widget-lab}
+spec:
+  serviceName: kafka-cluster-headless
+  replicas: 3
+  podManagementPolicy: Parallel
+  selector: {matchLabels: {app: kafka-cluster}}
+  template:
+    metadata:
+      labels: {app: kafka-cluster, app.kubernetes.io/part-of: widget-lab}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: kafka
+          image: apache/kafka:4.3.2
+          command:
+            - sh
+            - -c
+            - |
+              export KAFKA_NODE_ID="${HOSTNAME##*-}"
+              export KAFKA_ADVERTISED_LISTENERS="PLAINTEXT://${HOSTNAME}.kafka-cluster-headless.widget-lab.svc.cluster.local:9092"
+              exec /etc/kafka/docker/run
+          env:
+            - {name: CLUSTER_ID, value: a3J1c3Qta2Fma2EtM2Jyaw}
+            - {name: KAFKA_PROCESS_ROLES, value: "broker,controller"}
+            - {name: KAFKA_LISTENERS, value: "PLAINTEXT://:9092,CONTROLLER://:9093"}
+            - {name: KAFKA_CONTROLLER_LISTENER_NAMES, value: CONTROLLER}
+            - {name: KAFKA_INTER_BROKER_LISTENER_NAME, value: PLAINTEXT}
+            - {name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP, value: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"}
+            - name: KAFKA_CONTROLLER_QUORUM_VOTERS
+              value: "0@kafka-cluster-0.kafka-cluster-headless.widget-lab.svc.cluster.local:9093,1@kafka-cluster-1.kafka-cluster-headless.widget-lab.svc.cluster.local:9093,2@kafka-cluster-2.kafka-cluster-headless.widget-lab.svc.cluster.local:9093"
+            - {name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR, value: "3"}
+            - {name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR, value: "3"}
+            - {name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR, value: "2"}
+            - {name: KAFKA_DEFAULT_REPLICATION_FACTOR, value: "3"}
+            - {name: KAFKA_MIN_INSYNC_REPLICAS, value: "2"}
+            - {name: KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS, value: "0"}
+            - {name: KAFKA_LOG_DIRS, value: /var/lib/kafka/data}
+            - {name: KAFKA_HEAP_OPTS, value: "-Xms256m -Xmx256m"}
+          ports:
+            - {name: kafka, containerPort: 9092}
+            - {name: controller, containerPort: 9093}
+          readinessProbe:
+            tcpSocket: {port: kafka}
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 100m, memory: 384Mi}
+            limits: {memory: 768Mi}
+          volumeMounts: [{name: data, mountPath: /var/lib/kafka/data}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 2Gi
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kafka-cluster-seed
+  namespace: widget-lab
+spec:
+  backoffLimit: 10
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: OnFailure
+      enableServiceLinks: false
+      containers:
+        - name: seed
+          image: apache/kafka:4.3.2
+          env:
+            - {name: KAFKA_HEAP_OPTS, value: "-Xmx128m"}
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              B=kafka-cluster.widget-lab.svc.cluster.local:9092
+              K=/opt/kafka/bin
+              until [ "$($K/kafka-broker-api-versions.sh --bootstrap-server $B 2>/dev/null | grep -c 'id: ')" = 3 ]; do sleep 5; done
+              $K/kafka-topics.sh --bootstrap-server $B --create --if-not-exists --topic orders --partitions 6 --replication-factor 3
+              $K/kafka-topics.sh --bootstrap-server $B --create --if-not-exists --topic payments --partitions 3 --replication-factor 3
+              $K/kafka-topics.sh --bootstrap-server $B --create --if-not-exists --topic audit-log --partitions 1 --replication-factor 3 --config retention.ms=604800000
+              i=1; while [ $i -le 600 ]; do echo "order-$i:{\"orderId\":$i,\"status\":\"paid\",\"amount\":$((i % 90 + 10))}"; i=$((i + 1)); done \
+                | $K/kafka-console-producer.sh --bootstrap-server $B --topic orders --property parse.key=true --property key.separator=:
+              i=1; while [ $i -le 200 ]; do echo "{\"paymentId\":$i,\"provider\":\"stripe\",\"ok\":true}"; i=$((i + 1)); done \
+                | $K/kafka-console-producer.sh --bootstrap-server $B --topic payments
+              i=1; while [ $i -le 50 ]; do echo "{\"event\":\"login\",\"user\":\"user-$i\"}"; i=$((i + 1)); done \
+                | $K/kafka-console-producer.sh --bootstrap-server $B --topic audit-log
+              $K/kafka-console-consumer.sh --bootstrap-server $B --topic orders --group widget-lab-reader \
+                --from-beginning --max-messages 200 > /dev/null
+              $K/kafka-topics.sh --bootstrap-server $B --describe --topic orders
+              $K/kafka-consumer-groups.sh --bootstrap-server $B --describe --group widget-lab-reader
+          resources:
+            limits: {memory: 384Mi}

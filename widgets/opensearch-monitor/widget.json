@@ -1,0 +1,21 @@
+{
+  "title": "OpenSearch monitor",
+  "description": "Live indexing and search rates, node pressure (heap, CPU, disk against watermarks, GC, thread pools) and per-index activity of one OpenSearch cluster.",
+  "requires": { "krust": 1, "plugins": { "opensearch-operations": "1.2.1" } },
+  "params": {
+    "connection": { "type": "connection", "plugin": "opensearch-operations", "label": "OpenSearch Operations connection" },
+    "indices": { "type": "string", "label": "Index pattern of the Indices table", "default": "*" },
+    "every": { "type": "number", "label": "Seconds between polls (2, 5 or 10)", "default": 5 },
+    "indexEvery": { "type": "number", "label": "Seconds between Indices table refreshes", "default": 10 }
+  },
+  "reads": {
+    "krust_plugin__opensearch_operations__request": [
+      "GET /_cluster/health, and / for the version",
+      "GET /_nodes/stats/jvm,os,fs,indices,thread_pool,process and /_nodes/os, filtered with filter_path",
+      "GET /_stats/indexing,search,get (cluster totals) and /<pattern>/_stats/indexing,search, filtered with filter_path",
+      "GET /_cat/indices/<pattern>",
+      "GET /_cluster/settings with include_defaults, filtered to the disk watermarks"
+    ]
+  },
+  "maintainer": "krust"
+}

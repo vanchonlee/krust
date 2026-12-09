@@ -1,0 +1,16 @@
+{
+  "id": "6cd04e16-9fa2-4ea3-9dbe-4a321214844b",
+  "version": 1,
+  "owners": [
+    "vanchonlee"
+  ],
+  "variantOf": null,
+  "versions": [
+    {
+      "version": 1,
+      "note": "First version",
+      "publisher": "vanchonlee",
+      "date": "2026-12-05"
+    }
+  ]
+}
