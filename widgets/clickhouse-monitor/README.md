@@ -74,7 +74,11 @@ answers stay well under the 1000 rows and 256 KiB the tool returns.
 
 ## Tested on
 
-A stand-in for Krust only: it has not run in Krust or against a ClickHouse server yet. Tried there:
-rates over several polls, a counter that first appears after the page opened, a user that may not
-read the process list, one that may not read the part settings, a server that does not answer, a
-page hidden for a while, and tiles from 380 by 180 to a full page.
+ClickHouse 25.8 (one server, no replicas) on the test lab, through Krust's ClickHouse connector and
+its approval policy, from a browser page outside the Krust app: every statement, an idle server,
+and inserts, reads, failing and slow queries. It has not run inside the Krust app yet, and not on a
+cluster with replicas.
+
+On a stand-in for Krust only: a counter that first appears after the page opened, a user that may
+not read the process list, one that may not read the part settings, a server that does not answer,
+a page hidden for a while, and tiles from 380 by 180 to a full page.

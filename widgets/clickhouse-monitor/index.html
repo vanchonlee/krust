@@ -122,7 +122,7 @@ const CONFIG = {
   // One statement per call. krust.call gives the connector's answer as an object:
   // { columns: [{name, type}], rows: [[…]], server, … }. Each row is turned into an object by column
   // name. A UInt64 beyond 2^53 comes as text, so every number is read with +. A failed statement
-  // throws { code, message }, and the message is the server's own: "ClickHouse: Code: 60. DB::Exception: …".
+  // throws { code, message }, and the message holds the server's own: "… Code: 60. DB::Exception: …".
   let own = 0;       // statements this widget has sent: each is one query, and a SelectQuery
   let ownFail = 0;   // of those, the ones the server answered with an error: each is a FailedQuery
   async function ch(sql) {

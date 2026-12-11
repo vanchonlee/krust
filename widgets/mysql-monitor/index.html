@@ -58,7 +58,7 @@
   <div id="error"></div>
   <div class="stats">
     <div class="stat" title="Statements the server received per second, minus this widget's own polls"><div class="k">Queries / s</div><div class="v" id="s-qps">–</div><div class="d" id="d-qps"></div></div>
-    <div class="stat" title="Threads_connected of max_connections"><div class="k">Connections</div><div class="v" id="s-conn">–</div><div class="d" id="d-conn"></div></div>
+    <div class="stat" title="Threads_connected of max_connections. Running is Threads_running, which also counts threads of the server itself."><div class="k">Connections</div><div class="v" id="s-conn">–</div><div class="d" id="d-conn"></div></div>
     <div class="stat" title="Share of InnoDB buffer pool reads served from memory, since the last poll"><div class="k">Buffer pool hit</div><div class="v" id="s-hit">–</div><div class="d" id="d-hit"></div></div>
     <div class="stat"><div class="k">Row lock waits</div><div class="v" id="s-lock">–</div><div class="d" id="d-lock"></div></div>
     <div class="stat"><div class="k">Slow queries</div><div class="v" id="s-slow">–</div><div class="d" id="d-slow"></div></div>
@@ -112,8 +112,9 @@ const CONFIG = {
   const KEEP = 1800;   // seconds of history kept, the longest window: a shorter window only shows less of it
 
   // Each call runs START TRANSACTION READ ONLY, the statement and ROLLBACK: three statements, one
-  // Com_begin and one Com_rollback, plus one Com_select or Com_show_status.
-  const own = { calls: 0, select: 0 };
+  // Com_begin and one Com_rollback, plus one Com_select or Com_show_status. Reading the session list also
+  // makes one temporary table on disk each time (its INFO column is a long text): snaps counts those reads.
+  const own = { calls: 0, select: 0, snaps: 0 };
   let server = null;
   async function query(sql) {
     own.calls++; if (!/^\s*show\b/i.test(sql)) own.select++;
@@ -168,6 +169,7 @@ const CONFIG = {
         trxNote = { message: errMsg(first), privilege: isPrivilege(first) };
       }
     }
+    own.snaps++;
     const r = a.rows[0];
     if (!r) throw new Error('The session read returned no row.');
     return { now: n(r[0]), max_connections: n(r[1]), read_only: n(r[2]), sessions: n(r[3]), sleeping: n(r[4]), running: n(r[5]), longest: n(r[6]), trx: n(r[7]), oldest_trx: n(r[8]) };
@@ -285,7 +287,7 @@ const CONFIG = {
       const reset = ['Uptime', 'Questions', 'Com_select', 'Innodb_buffer_pool_read_requests', 'Innodb_rows_read', 'Bytes_sent'].some(k => st[k] != null && p[k] != null && st[k] < p[k]);
       if (!reset && dt > 0) {
         const d = k => st[k] == null || p[k] == null ? null : st[k] - p[k];
-        const dOwn = { calls: st.own.calls - p.own.calls, select: st.own.select - p.own.select };
+        const dOwn = { calls: st.own.calls - p.own.calls, select: st.own.select - p.own.select, snaps: st.own.snaps - p.own.snaps };
         const r = (k, mine = 0) => d(k) == null ? null : Math.max(0, d(k) - mine) / dt;
         qps = r('Questions', 3 * dOwn.calls);   // each call is START TRANSACTION, the statement and ROLLBACK
         const sel = r('Com_select', dOwn.select), ins = r('Com_insert'), upd = r('Com_update'), del = r('Com_delete');
@@ -306,7 +308,7 @@ const CONFIG = {
         det('d-hit', miss == null ? '' : `${num(miss / dt)} reads/s from disk`);
         const dLock = d('Innodb_row_lock_waits');
         det('d-lock', `${num(st.Innodb_row_lock_waits)} since start${dLock > 0 ? ` · ${dLock} new` : ''}`, dLock > 0 ? 'warn' : '');
-        const dSlow = d('Slow_queries'), tmp = r('Created_tmp_disk_tables');
+        const dSlow = d('Slow_queries'), tmp = r('Created_tmp_disk_tables', dOwn.snaps);
         set('s-slow', num(st.Slow_queries), dSlow > 0 ? 'warn' : '');
         det('d-slow', `${dSlow > 0 ? `${dSlow} new · ` : ''}${tmp > 0 ? `${num(tmp)} tmp disk tables/s` : 'since start'}`);
         set('s-net', net == null ? '–' : bytes(net) + '/s');

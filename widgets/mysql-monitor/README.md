@@ -69,10 +69,14 @@ is hidden or paused.
 
 Krust runs each call as `START TRANSACTION READ ONLY`, the statement and `ROLLBACK`: three
 statements for the server. The widget counts its own calls and takes them off queries per second
-and the select rate, and nothing else; it never shows less than 0. A call that failed before it
+and the select rate. Each read of the session list makes one temporary table on disk on the server:
+it takes those off temporary tables per second. It subtracts nothing else, and never shows less
+than 0. A call that failed before it
 reached the server is still subtracted, so after failures the rate can read a little low. Its own
 reads of `information_schema` are still counted in rows per second and buffer pool hit, and its own
-bytes in network, which shows on an idle server. It does not subtract other widgets' or Claude's
+bytes in network, which shows on an idle server. Running threads is the server's `Threads_running`,
+which also counts threads of the server itself: it can be higher than the sessions that run a
+statement. It does not subtract other widgets' or Claude's
 statements to the same server.
 
 `information_schema.tables` can be slow on a server with very many tables, which is why it is read
@@ -80,6 +84,10 @@ every 6th poll.
 
 ## Tested on
 
-A stand-in for Krust only: it has not run in Krust or against a MySQL or MariaDB server yet. Tried
-there: rates over several polls, a login without `PROCESS`, a table list the server refuses, a
-server that does not answer, a page hidden for a while, and tiles from 380 by 180 to a full page.
+MySQL 8.4 on the test lab, through Krust's MySQL connector and its approval policy, from a browser
+page outside the Krust app: every statement, an idle server, reads and writes, a row lock wait, a
+long statement and an open transaction. It has not run inside the Krust app yet, and not on
+MariaDB.
+
+On a stand-in for Krust only: a login without `PROCESS`, a table list the server refuses, a server
+that does not answer, a page hidden for a while, and tiles from 380 by 180 to a full page.

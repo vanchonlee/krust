@@ -125,5 +125,10 @@ These cost real time to find. The checks catch some; the rest are for you.
 - **In Prometheus, a target that stops answering loses its series at once; `up` stays.** To count
   what is down, find the targets with a look back (`last_over_time(some_info[1h])`), not with the
   series as they are now. A target scraped by two jobs gives every series twice: take one per
-  `instance` (`max by (…, instance)`) before adding up.
+  `instance` (`max by (…, instance)`) before adding up. A look back also finds names a target no
+  longer has: use the series as they are now where there are any (`info or on (instance)
+  last_over_time(info[1h])`).
+- **A monitor loads the server it watches, and counts itself.** On a real server, measure what one
+  call of yours adds to each counter you show, and take it off: a MySQL call is three statements,
+  and reading its session list makes a temporary table on disk every time.
 - **Refresh in seconds to minutes**, and let the user pause.

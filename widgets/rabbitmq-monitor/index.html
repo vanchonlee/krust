@@ -158,7 +158,9 @@ const CONFIG = {
     totals: `${sumOf('queues|connections|channels|consumers')} or on (__name__) ${MSGS}`,
     rates: rates(['publish', 'deliver', 'ack', 'redelivered', 'dropped', 'returned']),
     node: once(`{__name__=~"rabbitmq_(${NODEM})"}`),
-    ident: `max by (instance, rabbitmq_node, rabbitmq_cluster) (${SEEN})`,
+    // The name a node has now; for a node that does not answer, the names it had in the last hour. A node
+    // that came back under another name is then not counted as a second cluster.
+    ident: `max by (instance, rabbitmq_node, rabbitmq_cluster) (${IDENT} or on (instance) ${SEEN})`,
     up: `max by (instance) (up and on (instance, job) ${SEEN})`,
     build: `max by (rabbitmq_version, erlang_version) (${F('rabbitmq_build_info')})`,
   };
@@ -299,6 +301,10 @@ const CONFIG = {
     if (rows.length) {
       $('t-queues').innerHTML = `<table><tr><th>queue</th><th>vhost</th><th class="n">ready</th><th class="n">unacked</th><th class="n">consumers</th></tr>${rows.map(q =>
         `<tr><td title="${esc(q.queue)}">${esc(q.queue)}</td><td title="${esc(q.vhost)}">${esc(q.vhost)}</td><td class="n">${num(q.ready)}</td><td class="n">${num(q.unacked)}</td><td class="n ${q.ready > 0 && q.consumers === 0 ? 'bad' : ''}">${num(q.consumers)}</td></tr>`).join('')}</table>`;
+    } else if (D.queues && upRows.length && !upN) {
+      $('t-queues').innerHTML = '<div class="empty">No node answers the scrape, so there is no number per queue now.</div>';
+    } else if (D.queues && g('queues') === 0) {
+      $('t-queues').innerHTML = '<div class="empty">This server has no queues.</div>';
     } else if (D.queues) {
       $('t-queues').innerHTML = '<div class="empty">No per-queue series. The default endpoint (/metrics) gives only totals. For one number per queue, have Prometheus scrape /metrics/per-object or /metrics/detailed (rabbitmq_detailed_queue_messages_ready), or set prometheus.return_per_object_metrics = true in rabbitmq.conf. Everything above and in the charts still works.</div>';
     } else if (errs.queues) {

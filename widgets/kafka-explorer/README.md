@@ -73,7 +73,11 @@ partition, when you press Read; a topic's partitions table is read again, but it
 
 ## Tested on
 
-A stand-in for Krust only: it has not run in Krust or against a Kafka cluster yet. Tried there:
-topics, groups and messages, a compacted topic, values that are not text or are cut, a broker that
-left the cluster, a cluster read that fails while the lists work, a slow messages read, a cluster
-that does not answer, and tiles from 380 by 180 to a full page.
+Kafka 4.3 (one broker, no login) on the test lab, through Krust's Kafka connector and its approval
+policy, from a browser page outside the Krust app: the cluster, topics, a topic's partitions,
+messages, a group with lag, and a broker that is not running. It has not run inside the Krust app
+yet.
+
+On a stand-in for Krust only: a compacted topic, values that are not text or are cut, a broker that
+left the cluster, a cluster read that fails while the lists work, a slow messages read, and tiles
+from 380 by 180 to a full page.

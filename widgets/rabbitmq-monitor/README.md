@@ -65,7 +65,12 @@ of queues, that query is the expensive one. Nothing is asked while the board is 
 
 ## Tested on
 
-A stand-in for Krust and Prometheus only: it has not run in Krust yet, and its queries have not met
-a real Prometheus. The test lab has a RabbitMQ and no Prometheus. Tried there: every tile and chart,
-a node that is down, an alarm, no per-queue series, no message rates (a server before 3.9), no `up`
-series, a Prometheus that does not answer, and tiles from 380 by 180 to a full page.
+RabbitMQ 4.1 on the test lab, with a Prometheus 3.5 that scraped it through two jobs (`/metrics` with
+per-object metrics, and `/metrics/detailed`), from a browser page outside the Krust app: every
+query, every tile and chart, messages moving, the node stopped, and the node back under another
+name. The lab has no Prometheus of its own: the test added one and removed it. It has not run inside
+the Krust app yet.
+
+On a stand-in for Krust and Prometheus only: three nodes, an alarm, no per-queue series, no message
+rates (a server before 3.9), no `up` series, a Prometheus that does not answer, and tiles from 380
+by 180 to a full page.

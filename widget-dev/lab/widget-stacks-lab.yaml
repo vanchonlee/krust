@@ -972,6 +972,9 @@ spec:
       # A Service named "rabbitmq" would otherwise inject RABBITMQ_PORT and friends, which
       # the image refuses to start with.
       enableServiceLinks: false
+      # RabbitMQ names its node after the host: a fixed host name keeps it rabbit@rabbitmq
+      # across restarts, where the pod's own name would make every restart a new node.
+      hostname: rabbitmq
       containers:
         - name: rabbitmq
           image: rabbitmq:4.1-management
