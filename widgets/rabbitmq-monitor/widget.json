@@ -1,0 +1,29 @@
+{
+  "title": "RabbitMQ monitor",
+  "description": "Messages, publish, deliver and ack rates, connections, alarms, memory and disk of RabbitMQ from Prometheus, and the queues with the most ready messages.",
+  "requires": { "krust": 1 },
+  "params": {
+    "prometheus": { "type": "prometheus", "label": "Prometheus", "default": null },
+    "cluster": { "type": "string", "label": "RabbitMQ cluster (rabbitmq_cluster label; empty: all)", "default": "" },
+    "rate": { "type": "string", "label": "Rate window (a Prometheus duration)", "default": "5m" },
+    "maxQueues": { "type": "number", "label": "Queues listed at most", "default": 20 },
+    "warn": { "type": "number", "label": "Memory amber from (% of its limit)", "default": 75 },
+    "crit": { "type": "number", "label": "Memory red from (% of its limit)", "default": 90 }
+  },
+  "reads": {
+    "prometheus": [
+      "rabbitmq_identity_info", "rabbitmq_build_info", "up",
+      "rabbitmq_queues", "rabbitmq_connections", "rabbitmq_channels", "rabbitmq_consumers",
+      "rabbitmq_queue_messages_ready", "rabbitmq_queue_messages_unacked",
+      "rabbitmq_global_messages_received_total", "rabbitmq_global_messages_delivered_total",
+      "rabbitmq_global_messages_acknowledged_total", "rabbitmq_global_messages_redelivered_total",
+      "rabbitmq_global_messages_unroutable_dropped_total", "rabbitmq_global_messages_unroutable_returned_total",
+      "rabbitmq_process_resident_memory_bytes", "rabbitmq_resident_memory_limit_bytes",
+      "rabbitmq_disk_space_available_bytes", "rabbitmq_disk_space_available_limit_bytes",
+      "rabbitmq_alarms_memory_used_watermark", "rabbitmq_alarms_free_disk_space_watermark", "rabbitmq_alarms_file_descriptor_limit",
+      "rabbitmq_detailed_queue_messages_ready", "rabbitmq_detailed_queue_messages_unacked", "rabbitmq_detailed_queue_consumers",
+      "rabbitmq_queue_consumers"
+    ]
+  },
+  "maintainer": "krust"
+}

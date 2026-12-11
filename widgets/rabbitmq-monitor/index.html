@@ -1,0 +1,376 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="_lib/uPlot.min.css">
+<script src="_lib/uPlot.iife.min.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; color: var(--krust-fg); font: 12px var(--krust-font); }
+  /* The parts keep the room they need: the page fits when there is room and scrolls when there is not. */
+  body { display: flex; flex-direction: column; padding: 8px 10px; box-sizing: border-box; gap: 6px; overflow: auto; }
+  body > * { flex: none; }
+  * { box-sizing: border-box; }
+  header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h1 { font-size: 14px; margin: 0; }
+  .sub { color: var(--krust-muted); font: 11px var(--krust-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #6fd08c; display: inline-block; flex: none; }
+  .dot.paused { background: var(--krust-muted); } .dot.err { background: #ff8a84; }
+  .dot.live { animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  select, button { font: 11px var(--krust-mono); color: var(--krust-fg); background: transparent; border: 1px solid var(--krust-grid); border-radius: 5px; padding: 2px 6px; cursor: pointer; }
+  select option { background: var(--krust-bg); }
+  #error { color: #ff8a84; font: 11px var(--krust-mono); white-space: pre-wrap; }
+  #error:empty { display: none; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 6px; }
+  .stat { border: 1px solid var(--krust-grid); border-radius: 8px; padding: 5px 9px; min-width: 0; }
+  .stat .k { color: var(--krust-muted); font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat .v { font: 600 17px var(--krust-mono); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat .d { color: var(--krust-muted); font: 10px var(--krust-mono); line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+  .bad { color: #ff8a84 !important; } .warn { color: #f5c26b !important; } .ok { color: #6fd08c; }
+  .charts { flex: 1.2 0 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); grid-auto-rows: minmax(150px, 1fr); gap: 6px; }
+  .card { display: flex; flex-direction: column; min-height: 0; min-width: 0; border: 1px solid var(--krust-grid); border-radius: 8px; padding: 5px 9px; }
+  .card .name { color: var(--krust-muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; font-size: 10px; margin-bottom: 2px; display: flex; justify-content: space-between; gap: 8px; }
+  .card .name span:first-child { flex: none; white-space: nowrap; }
+  .card .name span:last-child { text-transform: none; font-weight: 400; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .tables { flex: 1 0 200px; min-height: 0; }
+  .tables .card { height: 100%; }
+  /* The plot is laid over its area, so a drawn chart never holds the area open when the page shrinks. */
+  .chart { flex: 1; min-height: 0; position: relative; }
+  .chart > .uplot { position: absolute; left: 0; top: 0; max-width: 100%; overflow: hidden; }
+  .chart[data-note]::before { content: attr(data-note); color: var(--krust-muted); font-size: 11px; }
+  .scroll { flex: 1; min-height: 0; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font: 10.5px var(--krust-mono); }
+  th { text-align: left; color: var(--krust-muted); font-weight: 500; position: sticky; top: 0; background: var(--krust-bg); padding: 2px 4px; white-space: nowrap; }
+  td { padding: 2px 4px; border-top: 1px solid var(--krust-grid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+  td.n, th.n { text-align: right; }
+  .empty { color: var(--krust-muted); padding: 6px 2px; line-height: 1.4; }
+  .uplot .u-legend { font-size: 10px; margin: 0; }
+  .uplot .u-legend .u-series { padding: 0 4px; }
+</style></head>
+<body>
+  <header>
+    <h1>RabbitMQ monitor</h1>
+    <span class="dot live" id="dot"></span>
+    <span class="sub" id="sub">connecting…</span>
+    <span style="flex:1"></span>
+    <select id="every" title="Refresh interval"><option value="5s">5 s</option><option value="15s">15 s</option><option value="30s">30 s</option><option value="60s">1 min</option></select>
+    <select id="win" title="Chart range"><option value="900">15 min</option><option value="3600">1 h</option><option value="21600">6 h</option></select>
+    <button id="pause">❚❚ pause</button>
+  </header>
+  <div id="error"></div>
+  <div class="stats">
+    <div class="stat" title="Messages waiting in queues to be delivered"><div class="k">Ready</div><div class="v" id="s-ready">–</div><div class="d" id="d-ready"></div></div>
+    <div class="stat" title="Messages delivered to consumers and not yet acknowledged"><div class="k">Unacked</div><div class="v" id="s-unacked">–</div><div class="d" id="d-unacked"></div></div>
+    <div class="stat" title="Messages received from publishers per second"><div class="k">Publish / s</div><div class="v" id="s-pub">–</div><div class="d" id="d-pub"></div></div>
+    <div class="stat" title="Messages delivered to consumers per second, including redeliveries"><div class="k">Deliver / s</div><div class="v" id="s-del">–</div><div class="d" id="d-del"></div></div>
+    <div class="stat" title="Messages acknowledged by consumers per second"><div class="k">Ack / s</div><div class="v" id="s-ack">–</div><div class="d" id="d-ack"></div></div>
+    <div class="stat"><div class="k">Connections</div><div class="v" id="s-conn">–</div><div class="d" id="d-conn"></div></div>
+    <div class="stat"><div class="k">Consumers</div><div class="v" id="s-cons">–</div><div class="d" id="d-cons"></div></div>
+    <div class="stat"><div class="k">Queues</div><div class="v" id="s-queues">–</div><div class="d" id="d-queues"></div></div>
+    <div class="stat" title="Messages no queue took: dropped, or returned to the publisher"><div class="k">Unroutable / s</div><div class="v" id="s-unr">–</div><div class="d" id="d-unr"></div></div>
+    <div class="stat" title="Messages delivered again after a consumer rejected them or went away"><div class="k">Redelivered / s</div><div class="v" id="s-red">–</div><div class="d" id="d-red"></div></div>
+    <div class="stat" title="Nodes whose scrape is up, of those seen in the last hour, and the alarms they raise (memory, disk, file descriptors)"><div class="k">Nodes up</div><div class="v" id="s-nodes">–</div><div class="d" id="d-nodes"></div></div>
+    <div class="stat" title="Resident memory of the node closest to its memory limit"><div class="k">Memory / limit</div><div class="v" id="s-mem">–</div><div class="d" id="d-mem"></div></div>
+    <div class="stat" title="Disk free above the free disk limit, on the node with the least"><div class="k">Disk above limit</div><div class="v" id="s-disk">–</div><div class="d" id="d-disk"></div></div>
+  </div>
+  <div class="charts">
+    <div class="card"><div class="name"><span>Messages</span><span>ready and unacked</span></div><div class="chart" id="c-msgs" data-note="loading…"></div></div>
+    <div class="card"><div class="name"><span>Messages / s</span><span id="rate-win"></span></div><div class="chart" id="c-rates" data-note="loading…"></div></div>
+    <div class="card"><div class="name"><span>Connections &amp; channels</span><span></span></div><div class="chart" id="c-conns" data-note="loading…"></div></div>
+    <div class="card"><div class="name"><span>Memory used</span><span>per node</span></div><div class="chart" id="c-mem" data-note="loading…"></div></div>
+  </div>
+  <div class="tables">
+    <div class="card"><div class="name"><span>Queues with most ready messages</span><span id="tab-sub"></span></div><div class="scroll" id="t-queues"><div class="empty">loading…</div></div></div>
+  </div>
+<script>
+// Needs: a Prometheus that scrapes RabbitMQ's rabbitmq_prometheus plugin (port 15692, RabbitMQ 3.9 or later).
+// Reads only from Prometheus. Per-queue numbers need /metrics/per-object or /metrics/detailed to be scraped,
+// or prometheus.return_per_object_metrics = true; without them the table says so and the rest works.
+// Defaults: the cluster's Prometheus from Krust Settings. Values Krust fills in from widget.json's params come last.
+const CONFIG = {
+  // Where Prometheus is, as krust.prometheus takes it: { kubernetes_service: { namespace, service, port } }
+  // or { endpoint }. null: the cluster's Prometheus from Krust Settings.
+  prometheus: null,
+  // The rabbitmq_cluster label (on rabbitmq_identity_info) of the cluster to show. Empty: every RabbitMQ
+  // cluster this Prometheus scrapes, added together.
+  cluster: '',
+  rate: '5m',             // rate window (at least 4 scrapes)
+  refresh: '15s',         // between refreshes: 5s, 15s, 30s or 60s
+  range: 3600,            // seconds of chart history: 900, 3600 or 21600
+  maxQueues: 20,          // queues in the table at most
+  warn: 75, crit: 90,     // % of its memory limit, for colouring
+  ...((window.krust && krust.config) || {}),
+};
+
+(async () => {
+  await krust.ready;
+  const $ = id => document.getElementById(id);
+  const T = () => krust.theme;
+  const target = CONFIG.prometheus;
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // Cluster, node and queue names come from labels, and anyone who can declare a queue picks its name.
+  // krust.report's text goes back to Claude: quote names, short and in a plain character set, so they read as data.
+  const quoted = s => JSON.stringify(String(s).replace(/[^\w.:\/@#{}-]/g, '?').slice(0, 60));
+  const bytes = v => { if (v == null || isNaN(v)) return '–'; const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB']; let i = 0; while (Math.abs(v) >= 1024 && i < u.length - 1) { v /= 1024; i++; } return (i ? v.toFixed(v < 10 ? 1 : 0) : Math.round(v)) + ' ' + u[i]; };
+  const num = v => v == null || isNaN(v) ? '–' : Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : Math.abs(v) >= 1e3 ? (v / 1e3).toFixed(1) + 'k' : Math.abs(v) >= 10 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
+  const pct = v => v == null || isNaN(v) ? '–' : (v < 10 ? v.toFixed(1) : Math.round(v)) + '%';
+  const set = (id, v, cls) => { const el = $(id); el.textContent = v; el.className = 'v' + (cls ? ' ' + cls : ''); };
+  const det = (id, v, cls) => { const el = $(id); el.textContent = v; el.className = 'd' + (cls ? ' ' + cls : ''); };
+  const pick = (id, v, fallback) => { const ok = [...$(id).options].some(o => String(o.value) === String(v)); $(id).value = String(ok ? v : fallback); };
+  pick('every', CONFIG.refresh, '15s'); pick('win', CONFIG.range, '3600');
+
+  // ---- what is asked of Prometheus ------------------------------------------------------------------
+  // Values that go into a query are checked: a cluster name is quoted, a window must be a duration.
+  const CL = String(CONFIG.cluster || '').replace(/[\\"\n\r]/g, c => c === '\\' || c === '"' ? '\\' + c : ' ');
+  const R = /^[1-9]\d*[smhdw]$/.test(String(CONFIG.rate)) ? String(CONFIG.rate) : '5m';
+  const maxQ = Math.max(1, Math.min(200, Math.floor(+CONFIG.maxQueues) || 20));
+  $('rate-win').textContent = `rate over ${R}`;
+  // The nodes of the cluster: rabbitmq_identity_info names them. `and on (instance)` keeps the series of
+  // those nodes without changing their labels or names, whichever scrape job they came from.
+  const IDENT = CL ? `rabbitmq_identity_info{rabbitmq_cluster="${CL}"}` : 'rabbitmq_identity_info';
+  const F = expr => CL ? `(${expr} and on (instance) ${IDENT})` : expr;
+  // A node that stops answering loses its identity series at once, and `up` alone does not say which
+  // targets are RabbitMQ. So the nodes are those that had an identity in the last hour.
+  const SEEN = `last_over_time(${IDENT}[1h])`;
+  // Several aggregates in one query: each is tagged with a label k.
+  const tag = (k, expr) => `label_replace(${expr}, "k", "${k}", "", "")`;
+  // A node scraped by two jobs (say /metrics and /metrics/per-object) gives every series twice:
+  // `max by (…, instance)` takes one of them before anything is added up.
+  const once = (expr, by = '__name__') => `max by (${by}, instance) (${F(expr)})`;
+  const rateOf = (k, metric) => tag(k, `sum(${once(`rate(${metric}[${R}])`, 'protocol, queue_type')})`);
+  const RATES = {
+    publish: 'rabbitmq_global_messages_received_total', deliver: 'rabbitmq_global_messages_delivered_total',
+    ack: 'rabbitmq_global_messages_acknowledged_total', redelivered: 'rabbitmq_global_messages_redelivered_total',
+    dropped: 'rabbitmq_global_messages_unroutable_dropped_total', returned: 'rabbitmq_global_messages_unroutable_returned_total',
+  };
+  const rates = keys => keys.map(k => rateOf(k, RATES[k])).join(' or ');
+  const sumOf = names => `sum by (__name__) (${once(`{__name__=~"rabbitmq_(${names})"}`)})`;
+  // Messages in queues: the total every node gives (no queue label). A server that only gives one number
+  // per queue has no such total, and then the queues are added up.
+  const MSGS = `(sum by (__name__) (${once('{__name__=~"rabbitmq_queue_messages_(ready|unacked)", queue=""}')}) or on (__name__) ` +
+    `sum by (__name__) (${once('{__name__=~"rabbitmq_queue_messages_(ready|unacked)", queue!=""}', '__name__, queue, vhost')}))`;
+  const NODEM = 'process_resident_memory_bytes|resident_memory_limit_bytes|disk_space_available_bytes|disk_space_available_limit_bytes|alarms_memory_used_watermark|alarms_free_disk_space_watermark|alarms_file_descriptor_limit';
+  // One number per queue has two names, depending on how RabbitMQ is scraped: rabbitmq_detailed_queue_* from
+  // /metrics/detailed, rabbitmq_queue_* with a queue label from /metrics/per-object. A queue found under the
+  // first name is not read again under the second.
+  const perQueue = k => `(sum by (queue, vhost) (${once(`rabbitmq_detailed_queue_${k}`, 'queue, vhost')}) or ` +
+    `sum by (queue, vhost) (${once(`rabbitmq_queue_${k}{queue!=""}`, 'queue, vhost')}))`;
+  const TOP = `topk(${maxQ}, ${perQueue('messages_ready')})`;
+  const Q = {
+    totals: `${sumOf('queues|connections|channels|consumers')} or on (__name__) ${MSGS}`,
+    rates: rates(['publish', 'deliver', 'ack', 'redelivered', 'dropped', 'returned']),
+    node: once(`{__name__=~"rabbitmq_(${NODEM})"}`),
+    // The name a node has now; for a node that does not answer, the names it had in the last hour. A node
+    // that came back under another name is then not counted as a second cluster.
+    ident: `max by (instance, rabbitmq_node, rabbitmq_cluster) (${IDENT} or on (instance) ${SEEN})`,
+    up: `max by (instance) (up and on (instance, job) ${SEEN})`,
+    build: `max by (rabbitmq_version, erlang_version) (${F('rabbitmq_build_info')})`,
+  };
+  // The queues with the most ready messages, and the unacked messages and consumers of the same queues, in
+  // one answer. Every queue is looked at to find them, so this is asked at most every 30 seconds.
+  const QUEUES = `${tag('ready', TOP)} or ${tag('unacked', `${perQueue('messages_unacked')} and on (queue, vhost) ${TOP}`)} or ` +
+    `${tag('consumers', `${perQueue('consumers')} and on (queue, vhost) ${TOP}`)}`;
+  const seconds = d => +d.slice(0, -1) * ({ s: 1, m: 60, h: 3600 }[d.slice(-1)] || 1);
+  const CHARTS = {
+    msgs:  { query: MSGS, by: '__name__', fmt: num,
+             order: ['rabbitmq_queue_messages_ready', 'rabbitmq_queue_messages_unacked'], name: { rabbitmq_queue_messages_ready: 'ready', rabbitmq_queue_messages_unacked: 'unacked' } },
+    rates: { query: rates(['publish', 'deliver', 'ack']), by: 'k', fmt: num, order: ['publish', 'deliver', 'ack'], name: {} },
+    conns: { query: sumOf('connections|channels'), by: '__name__', fmt: num,
+             order: ['rabbitmq_connections', 'rabbitmq_channels'], name: { rabbitmq_connections: 'connections', rabbitmq_channels: 'channels' } },
+    mem:   { query: `max by (instance) (${F('rabbitmq_process_resident_memory_bytes')})`, by: 'instance', fmt: bytes, order: null, name: {}, node: true },
+  };
+
+  // ---- subscriptions ----------------------------------------------------------------------------------
+  const D = {};        // latest instant results
+  const errs = {};
+  let paused = false, subs = [];
+  // One line per message: when Prometheus is away, every question fails the same way.
+  const showErr = () => {
+    const by = new Map();
+    for (const [k, message] of Object.entries(errs)) by.set(message, [...(by.get(message) || []), k]);
+    const m = [...by].map(([message, ks]) => `${ks.length > 3 ? `${ks.length} questions` : ks.join(', ')}: ${message}`).join('\n');
+    $('error').textContent = m; $('dot').className = 'dot ' + (m ? 'err' : paused ? 'paused' : 'live');
+  };
+  let renderT = 0;
+  const renderSoon = () => { if (!renderT) renderT = requestAnimationFrame(() => { renderT = 0; render(); }); };
+  const eMsg = e => (e && (e.message || e.code)) || String(e);
+  function subscribe() {
+    subs.splice(0).forEach(s => s && s.close && s.close());
+    if (paused) return;
+    const refresh = $('every').value;
+    const ask = (k, query, every) => subs.push(krust.prometheus.query({ query, refresh: every, target },
+      data => { D[k] = data.result || []; delete errs[k]; showErr(); renderSoon(); },
+      e => { errs[k] = eMsg(e); showErr(); renderSoon(); }));
+    for (const [k, query] of Object.entries(Q)) ask(k, query, refresh);
+    ask('queues', QUEUES, seconds(refresh) < 30 ? '30s' : refresh);
+    const span = +$('win').value, step = Math.max(15, Math.round(span / 240));
+    for (const [k, c] of Object.entries(CHARTS)) {
+      subs.push(krust.prometheus.queryRange({ query: c.query, range: span, step, refresh, target },
+        data => { c.data = data; c.failed = false; delete errs['chart ' + k]; showErr(); draw(k); },
+        e => { c.failed = true; errs['chart ' + k] = eMsg(e); showErr(); draw(k); }));
+    }
+  }
+
+  // ---- tiles and table ----------------------------------------------------------------------------------
+  const val = r => +r.value[1];
+  const ALARMS = { rabbitmq_alarms_memory_used_watermark: 'memory', rabbitmq_alarms_free_disk_space_watermark: 'disk', rabbitmq_alarms_file_descriptor_limit: 'file descriptors' };
+  let nodeName = i => i, shortName = i => i;
+  function render() {
+    const tot = {}; for (const r of D.totals || []) tot[r.metric.__name__] = val(r);
+    const rt = {}; for (const r of D.rates || []) rt[r.metric.k] = val(r);
+    const g = k => tot['rabbitmq_' + k] ?? null;
+    const rr = k => rt[k] ?? null;
+    const per = v => v == null ? '–' : num(v);
+    const nm = new Map(); for (const r of D.ident || []) nm.set(r.metric.instance, r.metric.rabbitmq_node || r.metric.instance);
+    nodeName = i => nm.get(i) || i;
+    // rabbit@shop-server-0.nodes.shop reads as shop-server-0, unless two nodes would then read the same. Words
+    // that every node's name starts with are left out too, but for the last: shop-rabbit-server-0 reads as server-0.
+    const cut = n => String(n).replace(/^[^@]*@/, '').split('.')[0] || String(n);
+    const cuts = [...new Set(nm.values())].map(cut);
+    const distinct = new Set(cuts).size === new Set(nm.values()).size;
+    const words = cuts.map(c => c.split('-'));
+    let same = 0;
+    if (distinct && words.length > 1) while (words.every(w => w.length > same + 1 && w[same] === words[0][same])) same++;
+    const lead = Math.max(0, same - 1);
+    shortName = i => distinct ? cut(nodeName(i)).split('-').slice(lead).join('-') : nodeName(i);
+
+    set('s-ready', num(g('queue_messages_ready'))); det('d-ready', 'waiting in queues');
+    const unacked = g('queue_messages_unacked');
+    set('s-unacked', num(unacked)); det('d-unacked', 'delivered, not acked');
+    set('s-pub', per(rr('publish'))); det('d-pub', rr('publish') == null ? 'no series' : `over ${R}`);
+    set('s-del', per(rr('deliver'))); det('d-del', 'to consumers');
+    set('s-ack', per(rr('ack'))); det('d-ack', 'by consumers');
+    set('s-conn', num(g('connections'))); det('d-conn', `${num(g('channels'))} channels`);
+    set('s-cons', num(g('consumers')));
+    det('d-cons', g('queue_messages_ready') > 0 && g('consumers') === 0 ? 'messages wait, no consumer' : 'on queues', g('queue_messages_ready') > 0 && g('consumers') === 0 ? 'bad' : '');
+    set('s-queues', num(g('queues')));
+    const unr = rr('dropped') == null && rr('returned') == null ? null : (rr('dropped') || 0) + (rr('returned') || 0);
+    set('s-unr', per(unr), unr > 0 ? 'warn' : ''); det('d-unr', `dropped ${per(rr('dropped'))} · returned ${per(rr('returned'))}`);
+    set('s-red', per(rr('redelivered')), rr('deliver') > 0 && rr('redelivered') > 0.2 * rr('deliver') ? 'warn' : '');
+    det('d-red', rr('deliver') > 0 && rr('redelivered') != null ? `${pct(100 * rr('redelivered') / rr('deliver'))} of delivered` : 'again to consumers');
+
+    // nodes: scrape up, alarms, memory against its limit, disk above its limit
+    const nodes = {};
+    for (const r of D.node || []) (nodes[r.metric.instance] ||= {})[r.metric.__name__.replace(/^rabbitmq_/, '')] = val(r);
+    const upRows = D.up || [];
+    const downAt = upRows.filter(r => val(r) !== 1).map(r => r.metric.instance), down = downAt.map(nodeName);
+    // Without `up` (metrics that reach Prometheus another way), the nodes are those that report now.
+    const total = upRows.length || Object.keys(nodes).length, upN = upRows.length - down.length;
+    const alarms = [];
+    for (const [i, n] of Object.entries(nodes)) for (const [m, label] of Object.entries(ALARMS)) if (n[m.replace(/^rabbitmq_/, '')] >= 1) alarms.push({ node: nodeName(i), short: shortName(i), label });
+    const alarmText = alarms.map(a => `${a.node}: ${a.label}`);
+    const haveNodes = !!(D.up && D.node);
+    set('s-nodes', !haveNodes || !total ? '–' : upRows.length ? `${upN} / ${total}` : String(total), haveNodes && total ? (down.length || alarms.length ? 'bad' : 'ok') : '');
+    const few = list => `${list.slice(0, 2).join(', ')}${list.length > 2 ? '…' : ''}`;
+    det('d-nodes', !haveNodes ? '' : down.length ? `down: ${few(downAt.map(shortName))}` : alarms.length ? `${alarms.length} alarm${alarms.length === 1 ? '' : 's'}: ${few(alarms.map(a => `${a.short}: ${a.label}`))}`
+      : upRows.length ? 'no alarms' : total ? 'reporting, no up series' : 'no RabbitMQ series', down.length || alarms.length ? 'bad' : '');
+    $('s-nodes').title = [...down.map(n => `${n}: scrape is down`), ...alarmText].join('\n');
+
+    let worstMem = null, leastDisk = null, noLimit = 0;
+    for (const [i, n] of Object.entries(nodes)) {
+      if (n.process_resident_memory_bytes != null && n.resident_memory_limit_bytes > 0) {
+        const p = 100 * n.process_resident_memory_bytes / n.resident_memory_limit_bytes;
+        if (!worstMem || p > worstMem.p) worstMem = { i, p, used: n.process_resident_memory_bytes, limit: n.resident_memory_limit_bytes };
+      } else if (n.process_resident_memory_bytes != null) noLimit++;
+      if (n.disk_space_available_bytes != null && n.disk_space_available_limit_bytes != null) {
+        const h = n.disk_space_available_bytes - n.disk_space_available_limit_bytes;
+        if (!leastDisk || h < leastDisk.h) leastDisk = { i, h, avail: n.disk_space_available_bytes, limit: n.disk_space_available_limit_bytes };
+      }
+    }
+    const memCls = worstMem ? (worstMem.p >= CONFIG.crit ? 'bad' : worstMem.p >= CONFIG.warn ? 'warn' : '') : '';
+    set('s-mem', worstMem ? pct(worstMem.p) : '–', memCls);
+    det('d-mem', worstMem ? `${shortName(worstMem.i)} · ${bytes(worstMem.used)} of ${bytes(worstMem.limit)}` : noLimit ? 'no memory limit reported' : '');
+    $('s-mem').title = worstMem ? nodeName(worstMem.i) : '';
+    const diskCls = leastDisk ? (leastDisk.h <= 0 ? 'bad' : leastDisk.h < leastDisk.limit ? 'warn' : '') : '';
+    set('s-disk', leastDisk ? bytes(leastDisk.h) : '–', diskCls);
+    det('d-disk', leastDisk ? `${shortName(leastDisk.i)} · ${bytes(leastDisk.avail)} free, limit ${bytes(leastDisk.limit)}` : '');
+    $('s-disk').title = leastDisk ? nodeName(leastDisk.i) : '';
+
+    // header line: cluster and versions
+    const builds = (D.build || []).map(r => `RabbitMQ ${r.metric.rabbitmq_version || '?'}${r.metric.erlang_version ? ' / Erlang ' + r.metric.erlang_version : ''}`);
+    const clusters = [...new Set((D.ident || []).map(r => r.metric.rabbitmq_cluster).filter(Boolean))];
+    $('sub').textContent = `${CL || (clusters.length ? (clusters.length === 1 ? clusters[0] : clusters.length + ' clusters') : 'all clusters')} · ${total || '–'} node${total === 1 ? '' : 's'}${builds.length ? ' · ' + builds.slice(0, 2).join(', ') + (builds.length > 2 ? '…' : '') : ''}`;
+
+    // queues
+    const byQueue = new Map();
+    for (const r of D.queues || []) {
+      const key = r.metric.vhost + '\u0000' + r.metric.queue;
+      if (!byQueue.has(key)) byQueue.set(key, { queue: r.metric.queue, vhost: r.metric.vhost });
+      byQueue.get(key)[r.metric.k] = val(r);
+    }
+    const rows = [...byQueue.values()].filter(q => q.ready != null).sort((a, b) => b.ready - a.ready);
+    $('tab-sub').textContent = rows.length ? `${rows.length} shown, up to ${maxQ}` : '';
+    if (rows.length) {
+      $('t-queues').innerHTML = `<table><tr><th>queue</th><th>vhost</th><th class="n">ready</th><th class="n">unacked</th><th class="n">consumers</th></tr>${rows.map(q =>
+        `<tr><td title="${esc(q.queue)}">${esc(q.queue)}</td><td title="${esc(q.vhost)}">${esc(q.vhost)}</td><td class="n">${num(q.ready)}</td><td class="n">${num(q.unacked)}</td><td class="n ${q.ready > 0 && q.consumers === 0 ? 'bad' : ''}">${num(q.consumers)}</td></tr>`).join('')}</table>`;
+    } else if (D.queues && upRows.length && !upN) {
+      $('t-queues').innerHTML = '<div class="empty">No node answers the scrape, so there is no number per queue now.</div>';
+    } else if (D.queues && g('queues') === 0) {
+      $('t-queues').innerHTML = '<div class="empty">This server has no queues.</div>';
+    } else if (D.queues) {
+      $('t-queues').innerHTML = '<div class="empty">No per-queue series. The default endpoint (/metrics) gives only totals. For one number per queue, have Prometheus scrape /metrics/per-object or /metrics/detailed (rabbitmq_detailed_queue_messages_ready), or set prometheus.return_per_object_metrics = true in rabbitmq.conf. Everything above and in the charts still works.</div>';
+    } else if (errs.queues) {
+      $('t-queues').innerHTML = '<div class="empty">The queues could not be read: see the message at the top.</div>';
+    }
+
+    const worstQ = rows[0] && rows[0].ready > 0 ? `; most ready messages in queue ${quoted(rows[0].queue)} (${num(rows[0].ready)})` : '';
+    const nodesText = !haveNodes || !total ? 'nodes unknown' : `${upRows.length ? `${upN} of ${total} nodes up` : `${total} nodes reporting`}` +
+      `${down.length ? ', down: ' + down.slice(0, 5).map(quoted).join(', ') : ''}, ${alarms.length ? alarms.length + ' alarms: ' + alarms.slice(0, 5).map(a => `${a.label} on ${quoted(a.node)}`).join(', ') : 'no alarms'}`;
+    krust.report({ text: `RabbitMQ ${CL ? 'cluster ' + quoted(CL) : 'all clusters'}: ${num(g('queue_messages_ready'))} messages ready, ${num(unacked)} unacked; publish ${per(rr('publish'))}/s, deliver ${per(rr('deliver'))}/s, ack ${per(rr('ack'))}/s; ` +
+      `${num(g('connections'))} connections, ${num(g('channels'))} channels, ${num(g('consumers'))} consumers, ${num(g('queues'))} queues; unroutable ${per(unr)}/s, redelivered ${per(rr('redelivered'))}/s; ` +
+      `${nodesText}; worst memory ${worstMem ? pct(worstMem.p) + ' of its limit on ' + quoted(nodeName(worstMem.i)) : 'unknown'}` +
+      `${leastDisk ? `; least disk above limit ${bytes(leastDisk.h)} on ${quoted(nodeName(leastDisk.i))}` : ''}${worstQ}` });
+    if (D.ident) draw('mem');   // node names may have arrived after the chart
+  }
+
+  // ---- charts ----------------------------------------------------------------------------------------
+  const plots = {}, keys = {};
+  const sizeOf = el => ({ width: Math.max(100, el.clientWidth), height: Math.max(60, el.clientHeight - (el.querySelector('.u-legend')?.offsetHeight || 22)) });
+  function draw(k) {
+    const c = CHARTS[k], el = $('c-' + k);
+    // Nothing to draw: take an old plot away and say why, so a card is never just blank.
+    const none = note => { if (plots[k]) { plots[k].destroy(); delete plots[k]; } el.dataset.note = note; };
+    if (!c.data) return c.failed ? none('could not be read') : undefined;
+    const al = krust.prometheus.align(c.data, c.by);
+    if (!al.times || al.times.length < 2) return none('no series in this range');
+    let series = al.series.map(s => ({ label: c.node ? shortName(s.label) : (c.name[s.label] || s.label), values: s.values, raw: s.label }));
+    series = c.order ? c.order.map(o => series.find(s => s.raw === o)).filter(Boolean) : series.sort((a, b) => String(a.label).localeCompare(String(b.label), undefined, { numeric: true }));
+    if (!series.length) return none('no series in this range');
+    delete el.dataset.note;
+    const th = T(), grid = th['--krust-grid'], muted = th['--krust-muted'];
+    const sig = series.map(s => s.label).join('\u0000');
+    const data = [al.times, ...series.map(s => s.values)];
+    if (plots[k] && keys[k] === sig) {
+      plots[k].setData(data);
+      const want = sizeOf(el);
+      if (want.width !== plots[k].width || want.height !== plots[k].height) plots[k].setSize(want);
+      return;
+    }
+    if (plots[k]) plots[k].destroy();
+    const ax = { stroke: muted, grid: { stroke: grid, width: 1 }, ticks: { show: false } };
+    const opts = {
+      ...sizeOf(el), legend: { show: true, live: false }, cursor: { drag: { x: false, y: false }, y: false },
+      scales: { y: { range: (u, mn, mx) => [0, mx > 0 ? mx * 1.15 : 1] } },
+      axes: [{ ...ax, size: 20 }, { ...ax, size: c.fmt === bytes ? 56 : 44, values: (u, v) => v.map(x => c.fmt(x)) }],
+      series: [{}, ...series.map((s, i) => ({ label: s.label, stroke: th['--krust-series-' + (i % 8 + 1)], width: 1.5, points: { show: false } }))],
+    };
+    plots[k] = new uPlot(opts, data, el);
+    keys[k] = sig;
+    plots[k].setSize(sizeOf(el));   // shrink once the legend's real height is known
+  }
+  const dropPlots = () => { for (const k in plots) { plots[k].destroy(); delete plots[k]; } };
+  window.addEventListener('resize', () => { for (const k in plots) plots[k].setSize(sizeOf($('c-' + k))); });
+  krust.onThemeChange(() => { dropPlots(); for (const k in CHARTS) draw(k); });
+
+  // ---- controls ----------------------------------------------------------------------------------------
+  $('pause').onclick = () => {
+    paused = !paused;
+    $('pause').textContent = paused ? '▶ resume' : '❚❚ pause';
+    showErr();
+    subscribe();
+  };
+  $('every').onchange = subscribe;
+  $('win').onchange = () => { dropPlots(); subscribe(); };
+  $('dot').className = 'dot live';
+  subscribe();
+})();
+</script>
+</body></html>

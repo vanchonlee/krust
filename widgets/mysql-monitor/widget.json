@@ -1,0 +1,44 @@
+{
+  "title": "MySQL monitor",
+  "description": "Queries, connections, buffer pool hit, row locks, slow queries and the largest tables of one MySQL or MariaDB server, over the last 5 to 30 minutes.",
+  "requires": {
+    "krust": 1,
+    "connectors": {
+      "mysql": 1
+    }
+  },
+  "params": {
+    "connection": {
+      "type": "connection",
+      "connector": "mysql",
+      "label": "MySQL"
+    },
+    "every": {
+      "type": "number",
+      "label": "Seconds between polls (2, 5, 10 or 30)",
+      "default": 5
+    },
+    "window": {
+      "type": "number",
+      "label": "Seconds of chart history (300, 900 or 1800)",
+      "default": 900
+    },
+    "maxTables": {
+      "type": "number",
+      "label": "Largest tables listed at most",
+      "default": 30
+    }
+  },
+  "reads": {
+    "krust_plugin__mysql__query": [
+      "SHOW GLOBAL STATUS: Uptime, Questions, Com_select, Com_insert, Com_update, Com_delete",
+      "SHOW GLOBAL STATUS: Threads_connected, Threads_running, Max_used_connections, Aborted_connects, Slow_queries, Created_tmp_disk_tables, Bytes_received, Bytes_sent",
+      "SHOW GLOBAL STATUS: Innodb_buffer_pool_read_requests, Innodb_buffer_pool_reads, Innodb_row_lock_current_waits, Innodb_row_lock_waits, Innodb_rows_read, _inserted, _updated, _deleted",
+      "information_schema.processlist: counts of sessions, sleeping ones and running statements (COMMAND Query or Execute, USER not a system user), the longest in seconds; no text, user or host; not its own",
+      "information_schema.innodb_trx: number of open transactions and age of the oldest; no statement text; needs PROCESS: without it the page asks again without this table",
+      "@@max_connections, @@read_only, NOW() (for the age of a transaction) and UNIX_TIMESTAMP(NOW(6))",
+      "information_schema.tables: schema, name, row estimate, data_length + index_length of the largest base tables; leaves out mysql, sys, information_schema, performance_schema"
+    ]
+  },
+  "maintainer": "krust"
+}

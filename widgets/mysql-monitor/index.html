@@ -1,0 +1,371 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="_lib/uPlot.min.css">
+<script src="_lib/uPlot.iife.min.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; color: var(--krust-fg); font: 12px var(--krust-font); }
+  /* The parts keep the room they need: the page fits when there is room and scrolls when there is not. */
+  body { display: flex; flex-direction: column; padding: 8px 10px; box-sizing: border-box; gap: 6px; overflow: auto; }
+  body > * { flex: none; }
+  * { box-sizing: border-box; }
+  header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h1 { font-size: 14px; margin: 0; }
+  .sub { color: var(--krust-muted); font: 11px var(--krust-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #6fd08c; display: inline-block; flex: none; }
+  .dot.paused { background: var(--krust-muted); } .dot.err { background: #ff8a84; }
+  .dot.live { animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  select, button { font: 11px var(--krust-mono); color: var(--krust-fg); background: transparent; border: 1px solid var(--krust-grid); border-radius: 5px; padding: 2px 6px; cursor: pointer; }
+  select option { background: var(--krust-bg); }
+  #error { color: #ff8a84; font: 11px var(--krust-mono); white-space: pre-wrap; }
+  #error:empty { display: none; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 6px; }
+  .stat { border: 1px solid var(--krust-grid); border-radius: 8px; padding: 5px 9px; min-width: 0; }
+  .stat .k { color: var(--krust-muted); font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat .v { font: 600 17px var(--krust-mono); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat .d { color: var(--krust-muted); font: 10px var(--krust-mono); line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+  .bad { color: #ff8a84 !important; } .warn { color: #f5c26b !important; } .ok { color: #6fd08c; }
+  .charts { flex: 1.2 0 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); grid-auto-rows: minmax(150px, 1fr); gap: 6px; }
+  .card { display: flex; flex-direction: column; min-height: 0; min-width: 0; border: 1px solid var(--krust-grid); border-radius: 8px; padding: 5px 9px; }
+  .card .name { color: var(--krust-muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; font-size: 10px; margin-bottom: 2px; display: flex; justify-content: space-between; gap: 8px; }
+  .card .name span:first-child { flex: none; white-space: nowrap; }
+  .card .name span:last-child { text-transform: none; font-weight: 400; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .tables { flex: 1 0 200px; min-height: 0; }
+  .tables .card { height: 100%; }
+  /* The plot is laid over its area, so a drawn chart never holds the area open when the page shrinks. */
+  .chart { flex: 1; min-height: 0; position: relative; }
+  .chart > .uplot { position: absolute; left: 0; top: 0; max-width: 100%; overflow: hidden; }
+  .chart[data-note]::before { content: attr(data-note); color: var(--krust-muted); font-size: 11px; }
+  .scroll { flex: 1; min-height: 0; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font: 10.5px var(--krust-mono); }
+  th { text-align: left; color: var(--krust-muted); font-weight: 500; position: sticky; top: 0; background: var(--krust-bg); padding: 2px 4px; white-space: nowrap; }
+  td { padding: 2px 4px; border-top: 1px solid var(--krust-grid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+  td.n, th.n { text-align: right; }
+  .empty { color: var(--krust-muted); padding: 6px 2px; }
+  .uplot .u-legend { font-size: 10px; margin: 0; }
+  .uplot .u-legend .u-series { padding: 0 4px; }
+</style></head>
+<body>
+  <header>
+    <h1>MySQL monitor</h1>
+    <span class="dot live" id="dot"></span>
+    <span class="sub" id="sub">connecting…</span>
+    <span style="flex:1"></span>
+    <select id="every" title="Poll interval"><option value="2">2 s</option><option value="5">5 s</option><option value="10">10 s</option><option value="30">30 s</option></select>
+    <select id="win" title="Chart window"><option value="300">5 min</option><option value="900">15 min</option><option value="1800">30 min</option></select>
+    <button id="pause">❚❚ pause</button>
+  </header>
+  <div id="error"></div>
+  <div class="stats">
+    <div class="stat" title="Statements the server received per second, minus this widget's own polls"><div class="k">Queries / s</div><div class="v" id="s-qps">–</div><div class="d" id="d-qps"></div></div>
+    <div class="stat" title="Threads_connected of max_connections. Running is Threads_running, which also counts threads of the server itself."><div class="k">Connections</div><div class="v" id="s-conn">–</div><div class="d" id="d-conn"></div></div>
+    <div class="stat" title="Share of InnoDB buffer pool reads served from memory, since the last poll"><div class="k">Buffer pool hit</div><div class="v" id="s-hit">–</div><div class="d" id="d-hit"></div></div>
+    <div class="stat"><div class="k">Row lock waits</div><div class="v" id="s-lock">–</div><div class="d" id="d-lock"></div></div>
+    <div class="stat"><div class="k">Slow queries</div><div class="v" id="s-slow">–</div><div class="d" id="d-slow"></div></div>
+    <div class="stat" title="The statement that has run the longest, and how many sessions run a statement or sleep. This widget's own session is left out."><div class="k">Longest query</div><div class="v" id="s-long">–</div><div class="d" id="d-long"></div></div>
+    <div class="stat"><div class="k">Oldest trx</div><div class="v" id="s-trx">–</div><div class="d" id="d-trx"></div></div>
+    <div class="stat"><div class="k">Network</div><div class="v" id="s-net">–</div><div class="d" id="d-net"></div></div>
+  </div>
+  <div class="charts">
+    <div class="card"><div class="name"><span>Statements / s</span><span>by kind</span></div><div class="chart" id="c-stmt" data-note="collecting…"></div></div>
+    <div class="card"><div class="name"><span>InnoDB rows / s</span><span></span></div><div class="chart" id="c-rows" data-note="collecting…"></div></div>
+    <div class="card"><div class="name"><span>Threads</span><span></span></div><div class="chart" id="c-thr" data-note="collecting…"></div></div>
+    <div class="card"><div class="name"><span>Buffer pool hit %</span><span></span></div><div class="chart" id="c-hit" data-note="collecting…"></div></div>
+  </div>
+  <div class="tables">
+    <div class="card"><div class="name"><span>Largest tables</span><span id="tab-sub"></span></div><div class="scroll" id="t-tab"></div></div>
+  </div>
+<script>
+// Needs: a Krust MySQL connection (plugin "mysql"), to MySQL or MariaDB. Polls read-only SHOW and SELECT statements.
+// History lives in the page only, from when it opened. It shows counts, never statement text or user names.
+// Defaults are the test lab's (widget-dev/lab). Values Krust fills in from widget.json's params come last.
+const CONFIG = {
+  connection: 'krust-lab-mysql-widget-lab',   // the lab's MySQL service in the namespace widget-lab
+  every: 5,               // seconds between polls: 2, 5, 10 or 30
+  window: 900,            // seconds of chart history: 300, 900 or 1800
+  maxTables: 30,          // largest tables listed at most
+  ...((window.krust && krust.config) || {}),
+};
+
+(async () => {
+  await krust.ready;
+  const $ = id => document.getElementById(id);
+  const T = () => krust.theme;
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // krust.report's text goes back to Claude: quote names from the data, short and in a plain character set.
+  const quoted = s => JSON.stringify(String(s).replace(/[^\w.:\/@#{}-]/g, '?').slice(0, 60));
+  const bytes = v => { if (v == null || isNaN(v)) return '–'; const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB']; let i = 0; while (Math.abs(v) >= 1024 && i < u.length - 1) { v /= 1024; i++; } return (i ? v.toFixed(v < 10 ? 1 : 0) : Math.round(v)) + ' ' + u[i]; };
+  const num = v => v == null || isNaN(v) ? '–' : Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : Math.abs(v) >= 1e3 ? (v / 1e3).toFixed(1) + 'k' : Math.abs(v) >= 10 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
+  const dur = s => { if (s == null || isNaN(s)) return '–'; s = Math.max(0, s); if (s < 1) return Math.round(s * 1000) + ' ms'; if (s < 60) return s.toFixed(1) + ' s'; if (s < 3600) return Math.floor(s / 60) + 'm ' + Math.floor(s % 60) + 's'; return Math.floor(s / 3600) + 'h ' + Math.floor(s % 3600 / 60) + 'm'; };
+  const n = v => v == null ? null : +v;   // SHOW STATUS gives text; NULL stays NULL
+  const txt = v => v == null ? '–' : String(v);
+  const set = (id, v, cls) => { const el = $(id); el.textContent = v; el.className = 'v' + (cls ? ' ' + cls : ''); };
+  const det = (id, v, cls) => { const el = $(id); el.textContent = v; el.className = 'd' + (cls ? ' ' + cls : ''); };
+  // Krust refuses from a widget what would ask the user first: say what runs, not just "forbidden".
+  const errMsg = e => {
+    const m = (e && (e.message || e.code)) || String(e);
+    return e && e.code === 'forbidden' ? `${m}\nA widget runs only what Krust runs without asking: SELECT, SHOW and the like, with no SLEEP, BENCHMARK or GET_LOCK and no MAX_EXECUTION_TIME or SET_VAR hint.` : m;
+  };
+  const conn = CONFIG.connection;
+  const pick = (id, v, fallback) => { const ok = [...$(id).options].some(o => +o.value === +v); $(id).value = String(ok ? +v : fallback); };
+  pick('every', CONFIG.every, 5); pick('win', CONFIG.window, 900);
+  const KEEP = 1800;   // seconds of history kept, the longest window: a shorter window only shows less of it
+
+  // Each call runs START TRANSACTION READ ONLY, the statement and ROLLBACK: three statements, one
+  // Com_begin and one Com_rollback, plus one Com_select or Com_show_status. Reading the session list also
+  // makes one temporary table on disk each time (its INFO column is a long text): snaps counts those reads.
+  const own = { calls: 0, select: 0, snaps: 0 };
+  let server = null;
+  async function query(sql) {
+    own.calls++; if (!/^\s*show\b/i.test(sql)) own.select++;
+    // krust.call gives the tool's JSON answer when it is JSON, else its text. A failure is thrown as { code, message }.
+    const r = await krust.call('krust_plugin__mysql__query', { sql, target: conn });
+    if (typeof r === 'string') throw new Error(r);
+    if (!r || !Array.isArray(r.rows)) throw new Error('The connection answered with no rows.');
+    if (r.server) server = r.server;
+    return r;   // { columns, rows, server, ... }
+  }
+
+  const STATUS = ['Uptime', 'Questions', 'Com_select', 'Com_insert', 'Com_update', 'Com_delete',
+    'Threads_connected', 'Threads_running', 'Max_used_connections', 'Aborted_connects', 'Slow_queries', 'Innodb_buffer_pool_read_requests', 'Innodb_buffer_pool_reads',
+    'Innodb_row_lock_current_waits', 'Innodb_row_lock_waits', 'Innodb_rows_read', 'Innodb_rows_inserted', 'Innodb_rows_updated', 'Innodb_rows_deleted',
+    'Bytes_received', 'Bytes_sent', 'Created_tmp_disk_tables'];
+  const STATUS_SQL = `SHOW GLOBAL STATUS WHERE Variable_name IN (${STATUS.map(v => `'${v}'`).join(', ')})`;
+  // Counts only: no statement text, no user or host (COMMAND and USER are only filtered on). One scan of the
+  // process list, leaving out this session; the transaction part is a second, separate read of innodb_trx.
+  // Columns are read by position.
+  const BUSY = `command IN ('Query', 'Execute') AND user NOT IN ('system user', 'event_scheduler')`;
+  const snapSql = withTrx => `SELECT UNIX_TIMESTAMP(NOW(6)) AS now, @@max_connections AS max_connections, @@read_only AS read_only,
+ p.sessions, p.sleeping, p.running, p.longest${withTrx ? ', t.trx, t.oldest_trx' : ''}
+ FROM (SELECT COUNT(*) AS sessions, COALESCE(SUM(command = 'Sleep'), 0) AS sleeping, COALESCE(SUM(${BUSY}), 0) AS running,
+  MAX(CASE WHEN ${BUSY} THEN time END) AS longest
+  FROM information_schema.processlist WHERE id <> CONNECTION_ID()) p${withTrx ? `,
+ (SELECT COUNT(*) AS trx, MAX(TIMESTAMPDIFF(SECOND, trx_started, NOW())) AS oldest_trx
+  FROM information_schema.innodb_trx WHERE trx_mysql_thread_id <> CONNECTION_ID()) t` : ''}`;
+  const maxT = Math.max(1, Math.min(200, Math.floor(+CONFIG.maxTables) || 30));
+  const TABLES_SQL = `SELECT table_schema AS db, table_name AS name, table_rows AS row_estimate, data_length + index_length AS bytes
+ FROM information_schema.tables WHERE table_schema NOT IN ('mysql', 'sys', 'information_schema', 'performance_schema') AND table_type = 'BASE TABLE'
+ ORDER BY bytes DESC LIMIT ${maxT}`;
+
+  async function readStatus() {
+    const a = await query(STATUS_SQL);
+    const st = {};
+    for (const row of a.rows) st[row[0]] = n(row[1]);
+    for (const k of ['Uptime', 'Questions']) if (st[k] == null) throw new Error(`SHOW GLOBAL STATUS gave no ${k}.`);
+    st.own = { ...own };   // calls sent so far, this one included: the server has counted these, bar the last ROLLBACK
+    return st;
+  }
+  // The transaction read needs the PROCESS privilege. When the statement with it fails, ask again without it
+  // and keep asking without it until the page is reopened. trxNote keeps the first error.
+  let trxNote = null;
+  const isPrivilege = e => /\b1227\b|PROCESS/.test((e && e.message) || '');
+  async function readSnap() {
+    let a;
+    if (trxNote) a = await query(snapSql(false));
+    else {
+      try { a = await query(snapSql(true)); } catch (first) {
+        if (!/error \d{3,4}\b/i.test((first && first.message) || '')) throw first;   // not the server's answer: asking again would not help
+        a = await query(snapSql(false));
+        trxNote = { message: errMsg(first), privilege: isPrivilege(first) };
+      }
+    }
+    own.snaps++;
+    const r = a.rows[0];
+    if (!r) throw new Error('The session read returned no row.');
+    return { now: n(r[0]), max_connections: n(r[1]), read_only: n(r[2]), sessions: n(r[3]), sleeping: n(r[4]), running: n(r[5]), longest: n(r[6]), trx: n(r[7]), oldest_trx: n(r[8]) };
+  }
+  async function readTables() {
+    return (await query(TABLES_SQL)).rows.map(r => ({ db: String(r[0]), name: String(r[1]), rows: n(r[2]), bytes: n(r[3]) }));
+  }
+
+  let prev = null, paused = false, timer = null, gen = 0, polls = 0, TABLES = null, tablesErr = null;
+  const KEYS = ['sel', 'ins', 'upd', 'del', 'rr', 'ri', 'ru', 'rd', 'conn', 'run', 'hit'];
+  const H = { t: [] }; for (const k of KEYS) H[k] = [];
+
+  // A gap in the samples (paused, hidden, or many polls that failed): rates are not computed across it, and a row
+  // of empty values makes the charts show a gap, not a line across it.
+  function breakHistory() {
+    prev = null;
+    if (H.t.length && !H.gapAt) {
+      H.t.push(Date.now() / 1000); for (const k of KEYS) H[k].push(null);
+      H.gapAt = true;
+    }
+  }
+
+  // ---- charts ----
+  const plots = {};
+  const sizeOf = el => ({ width: Math.max(100, el.clientWidth), height: Math.max(60, el.clientHeight - (el.querySelector('.u-legend')?.offsetHeight || 22)) });
+  const axisX = () => ({ stroke: T()['--krust-muted'], grid: { stroke: T()['--krust-grid'], width: 1 }, ticks: { show: false }, size: 20 });
+  const axisY = (fmt, extra = {}) => ({ stroke: T()['--krust-muted'], grid: { stroke: T()['--krust-grid'], width: 1 }, ticks: { show: false }, size: 44, values: (u, v) => v.map(fmt), ...extra });
+  const zero = { range: (u, mn, mx) => [0, mx > 0 ? mx * 1.15 : 1] };
+  const S = (label, i, extra = {}) => ({ label, stroke: T()['--krust-series-' + i], width: 1.5, points: { show: false }, ...extra });
+  const DEFS = {
+    stmt: () => ({ scales: { y: zero }, axes: [axisX(), axisY(num)], series: [{}, ...['select', 'insert', 'update', 'delete'].map((l, i) => S(l, [1, 3, 4, 6][i], { value: (u, v) => num(v) }))] }),
+    rows: () => ({ scales: { y: zero }, axes: [axisX(), axisY(num)], series: [{}, ...['read', 'inserted', 'updated', 'deleted'].map((l, i) => S(l, [1, 3, 4, 6][i], { value: (u, v) => num(v) }))] }),
+    thr: () => ({ scales: { y: { range: (u, mn, mx) => [0, Math.max(4, Math.ceil(mx * 1.2))] } }, axes: [axisX(), axisY(v => String(v), { incrs: [1, 2, 5, 10, 20, 50, 100, 200, 500] })], series: [{}, S('connected', 2, { value: (u, v) => v ?? '–' }), S('running', 5, { value: (u, v) => v ?? '–' })] }),
+    hit: () => ({ scales: { y: { range: (u, mn, mx) => [Math.max(0, Math.min(90, Math.floor((mn ?? 90) - 2))), 100] } }, axes: [axisX(), axisY(v => v + '%', { incrs: [1, 2, 5, 10, 20] })], series: [{}, S('buffer pool hit', 3, { value: (u, v) => v == null ? '–' : v.toFixed(1) + '%' })] }),
+  };
+  const DATA = {
+    stmt: v => [v.t, v.sel, v.ins, v.upd, v.del],
+    rows: v => [v.t, v.rr, v.ri, v.ru, v.rd],
+    thr: v => [v.t, v.conn, v.run],
+    hit: v => [v.t, v.hit],
+  };
+  // What the chosen window shows of the history.
+  function windowed() {
+    const from = Date.now() / 1000 - +$('win').value;
+    let i = 0; while (i < H.t.length && H.t[i] < from) i++;
+    const v = {}; for (const k of ['t', ...KEYS]) v[k] = H[k].slice(i);
+    return v;
+  }
+  function draw() {
+    const v = windowed();
+    for (const k in DEFS) {
+      const el = $('c-' + k);
+      if (!plots[k]) {
+        if (v.t.length < 2) { el.dataset.note = 'collecting…'; continue; }   // a line needs two samples
+        delete el.dataset.note;
+        plots[k] = new uPlot({ ...sizeOf(el), legend: { show: true, live: false }, cursor: { y: false }, ...DEFS[k]() }, DATA[k](v), el);
+        plots[k].setSize(sizeOf(el));   // shrink once the legend's real height is known
+      } else {
+        plots[k].setData(DATA[k](v));
+        const want = sizeOf(el);   // the legend can wrap onto more lines as its values change
+        if (want.width !== plots[k].width || want.height !== plots[k].height) plots[k].setSize(want);
+      }
+    }
+  }
+  const dropPlots = () => { for (const k in plots) { plots[k].destroy(); delete plots[k]; } };
+  window.addEventListener('resize', () => { for (const k in plots) plots[k].setSize(sizeOf($('c-' + k))); });
+  krust.onThemeChange(() => { dropPlots(); draw(); });
+
+  // ---- polling ----
+  // Up to three reads per poll; one that fails does not stop the others. However a poll ends, the next one is
+  // scheduled; nothing polls while the page is hidden or paused.
+  async function tick(myGen) {
+    if (paused || document.hidden || myGen !== gen) return;
+    const t0 = performance.now();
+    try {
+      const errs = [];
+      let st = null, sn = null, tablesOk = false;
+      try { st = await readStatus(); } catch (e) { errs.push(`status: ${errMsg(e)}`); }
+      if (myGen !== gen) return;
+      try { sn = await readSnap(); } catch (e) { errs.push(`sessions: ${errMsg(e)}`); }
+      if (myGen !== gen) return;
+      if (polls % 6 === 0) {   // table sizes move slowly, and the estimates are cheap but not free
+        try { TABLES = await readTables(); tablesErr = null; tablesOk = true; } catch (e) { tablesErr = errMsg(e); }
+        if (myGen !== gen) return;
+      }
+      polls++;
+      if (tablesErr) errs.push(`tables: ${tablesErr}`);
+      $('dot').className = 'dot ' + (paused ? 'paused' : !st && !sn && !tablesOk ? 'err' : 'live');
+      if (st || sn || TABLES) {
+        const product = server ? (server.product === 'mariadb' ? 'MariaDB' : 'MySQL') : 'MySQL';
+        $('sub').textContent = `${conn} · ${product}${server && server.version ? ' ' + server.version : ''}${sn && sn.read_only ? ' · read-only' : ''} · ${Math.round(performance.now() - t0)} ms/poll`;
+        try { apply(st, sn); } catch (e) { errs.push(`page: ${errMsg(e)}`); }
+        try { draw(); } catch (e) { errs.push(`charts: ${errMsg(e)}`); }
+      } else {
+        $('sub').textContent = conn;
+      }
+      $('error').textContent = errs.length ? `${conn}: ${errs.join('\n')}` : '';
+    } catch (e) {
+      $('error').textContent = `${conn}: ${errMsg(e)}`;
+    } finally {
+      if (myGen === gen && !paused && !document.hidden) timer = setTimeout(() => tick(myGen), Math.max(500, +$('every').value * 1000 - (performance.now() - t0)));
+    }
+  }
+  function restart() { clearTimeout(timer); gen++; tick(gen); }
+
+  function apply(st, sn) {
+    let qps = null, hit = null, net = null;
+    const every = +$('every').value;
+    if (st && prev && Date.now() - prev.at > 3 * prev.every * 1000) breakHistory();
+    if (st && prev && prev.st) {
+      const p = prev.st;
+      // The server's clock where both samples have it; else its uptime, in whole seconds.
+      const dt = sn && prev.sn && sn.now != null && prev.sn.now != null ? sn.now - prev.sn.now : st.Uptime - p.Uptime;
+      // A counter that went down (server restart, FLUSH STATUS): skip this sample.
+      const reset = ['Uptime', 'Questions', 'Com_select', 'Innodb_buffer_pool_read_requests', 'Innodb_rows_read', 'Bytes_sent'].some(k => st[k] != null && p[k] != null && st[k] < p[k]);
+      if (!reset && dt > 0) {
+        const d = k => st[k] == null || p[k] == null ? null : st[k] - p[k];
+        const dOwn = { calls: st.own.calls - p.own.calls, select: st.own.select - p.own.select, snaps: st.own.snaps - p.own.snaps };
+        const r = (k, mine = 0) => d(k) == null ? null : Math.max(0, d(k) - mine) / dt;
+        qps = r('Questions', 3 * dOwn.calls);   // each call is START TRANSACTION, the statement and ROLLBACK
+        const sel = r('Com_select', dOwn.select), ins = r('Com_insert'), upd = r('Com_update'), del = r('Com_delete');
+        const rr = r('Innodb_rows_read'), ri = r('Innodb_rows_inserted'), ru = r('Innodb_rows_updated'), rd = r('Innodb_rows_deleted');
+        const req = d('Innodb_buffer_pool_read_requests'), miss = d('Innodb_buffer_pool_reads');
+        hit = req > 0 && miss != null ? Math.max(0, 100 * (1 - miss / req)) : null;
+        const bin = r('Bytes_received'), bout = r('Bytes_sent');
+        net = bin == null || bout == null ? null : bin + bout;
+        H.t.push(Date.now() / 1000); H.gapAt = false;
+        [sel, ins, upd, del, rr, ri, ru, rd].forEach((v, i) => H[['sel', 'ins', 'upd', 'del', 'rr', 'ri', 'ru', 'rd'][i]].push(v));
+        H.conn.push(st.Threads_connected); H.run.push(st.Threads_running); H.hit.push(hit);
+        const now = Date.now() / 1000;
+        while (H.t.length && H.t[0] < now - KEEP) for (const k of ['t', ...KEYS]) H[k].shift();
+
+        set('s-qps', num(qps));
+        det('d-qps', `select ${num(sel)} · write ${num(ins + upd + del)}`);
+        set('s-hit', hit == null ? 'idle' : hit.toFixed(2) + '%', hit != null && hit < 95 ? 'warn' : hit != null ? 'ok' : '');
+        det('d-hit', miss == null ? '' : `${num(miss / dt)} reads/s from disk`);
+        const dLock = d('Innodb_row_lock_waits');
+        det('d-lock', `${num(st.Innodb_row_lock_waits)} since start${dLock > 0 ? ` · ${dLock} new` : ''}`, dLock > 0 ? 'warn' : '');
+        const dSlow = d('Slow_queries'), tmp = r('Created_tmp_disk_tables', dOwn.snaps);
+        set('s-slow', num(st.Slow_queries), dSlow > 0 ? 'warn' : '');
+        det('d-slow', `${dSlow > 0 ? `${dSlow} new · ` : ''}${tmp > 0 ? `${num(tmp)} tmp disk tables/s` : 'since start'}`);
+        set('s-net', net == null ? '–' : bytes(net) + '/s');
+        det('d-net', `in ${bytes(bin)}/s · out ${bytes(bout)}/s`);
+      }
+    }
+    if (st) {
+      const max = sn ? sn.max_connections : null;
+      const used = max && st.Threads_connected != null ? st.Threads_connected / max : 0;
+      set('s-conn', max ? `${txt(st.Threads_connected)} / ${max}` : txt(st.Threads_connected), used > .95 ? 'bad' : used > .8 ? 'warn' : '');
+      const hiddenSessions = trxNote && trxNote.privilege;
+      det('d-conn', `${txt(st.Threads_running)} running · peak ${txt(st.Max_used_connections)} · ${num(st.Aborted_connects)} aborted${hiddenSessions ? ' · sessions of other users are hidden (needs PROCESS)' : ''}`);
+      set('s-lock', txt(st.Innodb_row_lock_current_waits), st.Innodb_row_lock_current_waits > 0 ? 'bad' : st.Innodb_row_lock_current_waits == null ? '' : 'ok');
+      if (!prev || !prev.st) { det('d-lock', `${num(st.Innodb_row_lock_waits)} since start`); set('s-slow', num(st.Slow_queries)); det('d-slow', 'since start'); }
+    }
+    if (sn) {
+      set('s-long', sn.longest == null ? 'none' : dur(sn.longest), sn.longest > 60 ? 'bad' : sn.longest > 10 ? 'warn' : '');
+      det('d-long', `${txt(sn.running)} running · ${txt(sn.sleeping)} sleeping`);
+      const tile = $('s-trx').parentElement;
+      if (trxNote) {
+        set('s-trx', '–');
+        det('d-trx', trxNote.privilege ? 'needs PROCESS' : 'not readable: see the tile title');
+        tile.title = trxNote.privilege ? 'Reading transactions needs the PROCESS privilege.' : trxNote.message;
+      } else {
+        tile.title = '';
+        set('s-trx', sn.oldest_trx == null ? 'none' : dur(sn.oldest_trx), sn.oldest_trx > 300 ? 'bad' : sn.oldest_trx > 30 ? 'warn' : '');
+        det('d-trx', `${txt(sn.trx)} open InnoDB transaction${sn.trx === 1 ? '' : 's'}`);
+      }
+    }
+
+    if (TABLES) {
+      $('tab-sub').textContent = `sizes as the server last measured them${TABLES.length >= maxT ? ` · the ${TABLES.length} largest` : ''}`;
+      $('t-tab').innerHTML = TABLES.length
+        ? `<table><tr><th>table</th><th class="n">rows (estimate)</th><th class="n">data + index</th></tr>${TABLES.map(t => `<tr><td title="${esc(t.db + '.' + t.name)}">${esc(t.db + '.' + t.name)}</td><td class="n">${num(t.rows)}</td><td class="n">${bytes(t.bytes)}</td></tr>`).join('')}</table>`
+        : '<div class="empty">No user tables on this server.</div>';
+    }
+
+    if (st) prev = { st, sn, at: Date.now(), every };
+    const parts = [];
+    if (st) parts.push(qps == null ? 'measuring' : `${num(qps)} queries/s, buffer pool hit ${hit == null ? 'n/a' : hit.toFixed(1) + '%'}`, `${txt(st.Threads_connected)}${sn && sn.max_connections ? ' of ' + sn.max_connections : ''} connections, ${txt(st.Threads_running)} running`, `${txt(st.Innodb_row_lock_current_waits)} row lock waits`);
+    if (sn) parts.push(`longest statement ${sn.longest == null ? 'none' : dur(sn.longest)}`, trxNote ? 'oldest transaction not readable' : `oldest transaction ${sn.oldest_trx == null ? 'none' : dur(sn.oldest_trx)}`);
+    if (TABLES && TABLES.length) parts.push(`${TABLES.length} largest tables listed`);
+    krust.report({ text: `MySQL server ${quoted(conn)}: ${parts.join(', ')}` });
+  }
+
+  // ---- controls ----
+  $('pause').onclick = () => {
+    paused = !paused;
+    $('pause').textContent = paused ? '▶ resume' : '❚❚ pause';
+    $('dot').className = 'dot ' + (paused ? 'paused' : 'live');
+    if (!paused) { breakHistory(); restart(); }   // drop the gap so rates stay honest
+  };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !paused) restart(); });
+  $('every').onchange = restart;
+  $('win').onchange = () => { try { draw(); } catch (e) { $('error').textContent = `${conn}: ${errMsg(e)}`; } };
+  draw();
+  restart();
+})();
+</script>
+</body></html>

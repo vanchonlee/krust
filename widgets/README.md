@@ -1,7 +1,7 @@
 # Krust widget library
 
 A widget is a small HTML page that Krust shows on a cluster's Widgets board, with live data
-from that cluster: Prometheus, the Kubernetes API, and the databases connected in Krust.
+from that cluster: Prometheus, the Kubernetes API, and the databases and queues connected in Krust.
 Each folder here is one widget. A topic can have several: an explorer to browse the data, and
 monitors for live numbers.
 
@@ -14,11 +14,15 @@ monitors for live numbers.
 | [mongo-explorer](mongo-explorer/) | Documents with a filter, projection and sort, a sampled schema, indexes and their use, query plans and read-only aggregations | A MongoDB connection (plugin `mongodb`) |
 | [mongo-monitor](mongo-monitor/) | Connections, queues, cache, documents examined per returned, network and running operations, with the server's pods from Prometheus | A MongoDB connection (plugin `mongodb`); Prometheus for the pods |
 | [redis-explorer](redis-explorer/) | Key browser, value viewer, throughput and slow log | A Redis 6 or later connection (plugin `redis`) |
+| [mysql-monitor](mysql-monitor/) | Queries, connections, buffer pool hit, row locks, slow queries and the largest tables of one MySQL or MariaDB server | A MySQL connection (plugin `mysql`); the `PROCESS` privilege to count other users' sessions |
+| [clickhouse-monitor](clickhouse-monitor/) | Queries, inserts, failures, memory, merges, parts per partition, replica delay and the largest tables of one ClickHouse server | A ClickHouse connection (plugin `clickhouse`) to the server's HTTP interface |
+| [kafka-explorer](kafka-explorer/) | Brokers, topics, partitions, consumer groups and their lag of one Kafka cluster, and the last messages of a partition you open | A Kafka connection (plugin `kafka`) |
 | [opensearch-explorer](opensearch-explorer/) | Health, nodes, indices and shards of an OpenSearch cluster, a read-only document browser and a GET console | An OpenSearch Operations connection (plugin `opensearch-operations`) |
 | [opensearch-monitor](opensearch-monitor/) | Live indexing and search rates, and each node's heap, CPU, disk, GC and thread pools | An OpenSearch Operations connection (plugin `opensearch-operations`) |
 | [node-health](node-health/) | CPU, memory, requests and conditions of every node | Prometheus with node-exporter and kube-state-metrics |
 | [k8s-overview](k8s-overview/) | Pods, deployments, statefulsets and daemonsets, what is failing, CPU and memory by namespace, the busiest pods | Prometheus with kube-state-metrics and cAdvisor |
 | [cluster-resources](cluster-resources/) | The whole cluster's CPU, memory, disk and network, with an hour of history | Prometheus with node-exporter |
+| [rabbitmq-monitor](rabbitmq-monitor/) | Messages, publish, deliver and ack rates, connections, alarms, memory and disk of RabbitMQ, and the queues with the most ready messages | Prometheus scraping RabbitMQ's `rabbitmq_prometheus` plugin (RabbitMQ 3.9 or later) |
 
 Widgets only read. They run in Krust's sandbox: no network, and data only through Krust,
 which refuses any request that would change something or ask the user.
