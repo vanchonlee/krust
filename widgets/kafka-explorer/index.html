@@ -1,0 +1,384 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; color: var(--krust-fg); font: 12px var(--krust-font); }
+  body { display: flex; flex-direction: column; padding: 8px 10px; box-sizing: border-box; gap: 6px; }
+  * { box-sizing: border-box; }
+  header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h1 { font-size: 14px; margin: 0; }
+  .sub { color: var(--krust-muted); font: 11px var(--krust-mono); }
+  #conn { font: 600 11px var(--krust-mono); color: var(--krust-accent); }
+  select, input, button { font: 11px var(--krust-mono); color: var(--krust-fg); background: transparent; border: 1px solid var(--krust-grid); border-radius: 5px; padding: 3px 6px; }
+  select option { background: var(--krust-bg); }
+  button { cursor: pointer; } button:hover { border-color: var(--krust-accent); } button:disabled { opacity: .4; cursor: default; }
+  button.primary { border-color: var(--krust-accent); color: var(--krust-accent); }
+  #error { color: #ff8a84; font: 11px var(--krust-mono); white-space: pre-wrap; word-break: break-word; }
+  #error:empty { display: none; }
+  .stats { display: flex; gap: 18px; flex-wrap: wrap; padding: 4px 2px; }
+  .stats div { display: flex; flex-direction: column; } .stats .v { font: 600 13px var(--krust-mono); } .stats .l { color: var(--krust-muted); font-size: 10.5px; }
+  #brokers { display: none; gap: 6px; flex-wrap: wrap; font: 10.5px var(--krust-mono); color: var(--krust-muted); }
+  #brokers.on { display: flex; }
+  #brokers span { border: 1px solid var(--krust-grid); border-radius: 4px; padding: 1px 6px; }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--krust-grid); }
+  .tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 4px 10px; color: var(--krust-muted); }
+  .tabs button.on { color: var(--krust-fg); border-bottom-color: var(--krust-accent); }
+  .main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(170px, 260px) minmax(0, 1fr); gap: 8px; }
+  .pane { border: 1px solid var(--krust-grid); border-radius: 8px; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .side-top { padding: 6px; display: flex; flex-direction: column; gap: 4px; border-bottom: 1px solid var(--krust-grid); }
+  .side-top input[type=search] { width: 100%; }
+  .side-top label { color: var(--krust-muted); font-size: 11px; display: flex; gap: 4px; align-items: center; }
+  .list { flex: 1; overflow: auto; padding: 4px 0; font: 11.5px var(--krust-mono); }
+  .item { padding: 3px 8px; cursor: pointer; display: flex; gap: 6px; align-items: baseline; }
+  .item:hover { background: color-mix(in srgb, var(--krust-accent) 8%, transparent); }
+  .item.on { background: color-mix(in srgb, var(--krust-accent) 18%, transparent); }
+  .item .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .ct { color: var(--krust-muted); font-size: 10.5px; white-space: nowrap; }
+  .item.dim .nm { color: var(--krust-muted); }
+  .note { color: var(--krust-muted); font: 10.5px var(--krust-mono); padding: 4px 8px; line-height: 1.4; }
+  .titlebar { padding: 6px 10px; display: flex; gap: 10px; align-items: baseline; border-bottom: 1px solid var(--krust-grid); flex-wrap: wrap; }
+  .titlebar b { font: 600 13px var(--krust-mono); word-break: break-all; }
+  .body { flex: 1; min-height: 0; overflow: auto; }
+  .section { padding: 8px 10px 2px; color: var(--krust-muted); font-weight: 600; font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; }
+  table { border-collapse: collapse; font: 11px var(--krust-mono); min-width: 100%; }
+  th { position: sticky; top: 0; background: var(--krust-bg); text-align: left; color: var(--krust-muted); font-weight: 500; padding: 4px 8px; border-bottom: 1px solid var(--krust-grid); white-space: nowrap; z-index: 1; }
+  td { padding: 3px 8px; border-bottom: 1px solid var(--krust-grid); white-space: nowrap; vertical-align: top; }
+  td.num, th.num { text-align: right; }
+  tr.bad td { background: color-mix(in srgb, #ff6a5f 12%, transparent); }
+  tr.sel td { box-shadow: inset 0 -1px 0 var(--krust-accent); }
+  .tag { display: inline-block; font-size: 10px; padding: 0 5px; border-radius: 3px; border: 1px solid currentColor; margin-left: 4px; }
+  .bad-t { color: #ff8a84; } .warn { color: #ffb340; } .good { color: #6fd08c; }
+  .null { color: var(--krust-muted); font-style: italic; }
+  .empty { color: var(--krust-muted); padding: 14px; line-height: 1.5; }
+  .toolbar { display: flex; gap: 6px; align-items: center; padding: 6px 10px; flex-wrap: wrap; }
+  .seg { display: inline-flex; } .seg button { border-radius: 0; } .seg button:first-child { border-radius: 5px 0 0 5px; } .seg button:last-child { border-radius: 0 5px 5px 0; border-left: none; }
+  .seg button.on { color: var(--krust-accent); border-color: var(--krust-accent); }
+  pre.v { margin: 0; font: 11px/1.4 var(--krust-mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 200px; overflow: auto; }
+  /* A message: the value takes the room the key and the headers leave. */
+  td.msg { white-space: normal; }
+  td.msg.mk { width: 150px; min-width: 110px; }
+  td.msg.mv { width: 100%; min-width: 220px; }
+  td.msg.mh { width: 190px; min-width: 150px; }
+  .hd { margin-top: 2px; } .hd pre.v { max-height: 80px; }
+  .k { color: var(--krust-series-5); } .s { color: var(--krust-series-3); } .n { color: var(--krust-series-2); }
+  @media (max-width: 760px) { .main { grid-template-columns: 150px minmax(0, 1fr); } }
+  @media (max-height: 420px) { body { overflow: auto; } .main { flex: none; height: 380px; } }
+  @media (max-width: 560px) { body { overflow: auto; } .main { flex: none; height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: 150px 420px; } }
+</style></head>
+<body>
+  <header>
+    <h1>Kafka explorer</h1>
+    <span id="conn"></span>
+    <button id="reload" title="Read the cluster, the list and the open topic or group again now. Messages are not read again.">↻</button>
+    <select id="every" title="Seconds between automatic reads of the cluster, the list and what is open. Messages are never read by themselves."><option value="10">10 s</option><option value="30">30 s</option><option value="60">60 s</option></select>
+    <span class="sub" id="sub"></span>
+  </header>
+  <div id="error"></div>
+  <div class="stats" id="stats"></div>
+  <div id="brokers"></div>
+  <div class="tabs" id="tabs"><button data-t="topics" class="on">Topics</button><button data-t="groups">Groups</button></div>
+  <div class="main">
+    <div class="pane">
+      <div class="side-top">
+        <input type="search" id="prefix" placeholder="name starts with…" spellcheck="false">
+        <label id="int-l"><input type="checkbox" id="internal"> show internal topics (__…)</label>
+      </div>
+      <div class="list" id="list"></div>
+    </div>
+    <div class="pane">
+      <div class="titlebar"><b id="t-name">—</b><span class="sub" id="t-meta"></span></div>
+      <div class="body" id="detail"><div class="empty">Pick a topic on the left.</div></div>
+    </div>
+  </div>
+<script>
+// Needs: a Krust Kafka connection (connector "kafka"). Reads through krust_plugin__kafka__read only: it joins no group,
+// commits no offset and writes nothing. The cluster, the list and the open topic or group are read again every 10 to 60 s.
+// Messages are read only when you press Read, never by the timer.
+// Defaults are the test lab's (widget-dev/lab). Values Krust fills in from widget.json's params come last.
+const CONFIG = {
+  connection: 'krust-lab-kafka-widget-lab',   // the lab's Kafka service in the namespace widget-lab
+  every: 30,              // seconds between automatic reads: 10, 30 or 60
+  ...((window.krust && krust.config) || {}),
+};
+
+(async () => {
+  await krust.ready;
+  const $ = id => document.getElementById(id);
+  const J = JSON.stringify;
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // Names come from the cluster, and anyone who can write to it picks them. krust.report's text goes back to Claude:
+  // quote names, short and in a plain character set, so they read as data.
+  const quoted = s => JSON.stringify(String(s).replace(/[^\w.:\/@#{}-]/g, '?').slice(0, 60));
+  const int = v => v == null || isNaN(v) ? '–' : Math.round(v).toLocaleString('en-US');
+  const bytes = v => { if (v == null || isNaN(v)) return '–'; const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB']; let i = 0; while (Math.abs(v) >= 1024 && i < u.length - 1) { v /= 1024; i++; } return (i ? v.toFixed(v < 10 ? 1 : 0) : v) + ' ' + u[i]; };
+  // A read that Krust refuses for a widget rejects with { code: 'forbidden', message }.
+  const errMsg = e => {
+    const m = (e && (e.message || e.code)) || String(e);
+    return e && e.code === 'forbidden' ? `${m}\nKrust runs from a widget only the reads that need no approval, and, for a widget from the library, only the tools its widget.json lists under reads. This page reads cluster, topics, topic, groups, group and messages with krust_plugin__kafka__read.` : m;
+  };
+  const conn = CONFIG.connection;
+  $('conn').textContent = conn;
+  { const ok = [...$('every').options].some(o => +o.value === +CONFIG.every); $('every').value = String(ok ? +CONFIG.every : 30); }
+
+  // One read. krust.call gives the answer's JSON itself, and rejects with { code, message } when the read fails.
+  async function kafka(args) {
+    const a = await krust.call('krust_plugin__kafka__read', { target: conn, ...args });
+    if (!a || typeof a !== 'object') throw new Error('The connection answered with no data.');
+    return a;
+  }
+
+  let tab = 'topics';
+  let cluster = null, clusterErr = '', via = '';
+  const S = { topics: { list: null, error: '', sel: null, detail: null, derr: '' }, groups: { list: null, error: '', sel: null, detail: null, derr: '' } };
+  let listSeq = 0, detSeq = 0, msg = null;
+  // The cluster, the list and the detail each keep their own error: every one that is set shows.
+  function drawErrors() {
+    const lines = [];
+    if (clusterErr) lines.push(`${conn}: cluster: ${clusterErr}`);
+    if (S[tab].error) lines.push(`${conn}: ${tab}: ${S[tab].error}`);
+    $('error').textContent = lines.join('\n');
+  }
+
+  // ---- header -------------------------------------------------------------------------------------------
+  const brokerName = id => { const b = (cluster?.brokers || []).find(x => x.id === id); return b ? `${id} (${b.host}:${b.port})` : String(id); };
+  function drawStats() {
+    if (!cluster) { $('stats').innerHTML = ''; $('brokers').innerHTML = ''; return; }
+    const bs = cluster.brokers || [];
+    const st = [['cluster', cluster.cluster_id || '–'], ['brokers', int(bs.length)], ['controller', cluster.controller == null || cluster.controller < 0 ? 'none' : 'broker ' + cluster.controller], ['via', via || '–']];
+    $('stats').innerHTML = st.map(([l, v]) => `<div><span class="v">${esc(v)}</span><span class="l">${l}</span></div>`).join('') + `<div><button id="bk">brokers</button></div>`;
+    $('brokers').innerHTML = bs.map(b => `<span>${esc(b.id)} · ${esc(b.host)}:${esc(b.port)}${b.rack ? ' · rack ' + esc(b.rack) : ''}</span>`).join('') || '<span>no brokers listed</span>';
+    $('bk').onclick = () => $('brokers').classList.toggle('on');
+  }
+  async function loadCluster() {
+    try {
+      const a = await kafka({ op: 'cluster' });
+      cluster = a; clusterErr = ''; via = a.via || via; drawStats();
+    } catch (e) { clusterErr = errMsg(e); }
+    drawErrors(); report();
+  }
+
+  // ---- lists --------------------------------------------------------------------------------------------
+  const prefixNow = () => $('prefix').value.trim();
+  async function loadList(keep) {
+    const t = tab, st = S[t], seq = ++listSeq;
+    if (!keep) { st.list = null; drawList(); }
+    try {
+      const a = await kafka({ op: t, ...(prefixNow() ? { prefix: prefixNow() } : {}) });
+      if (seq !== listSeq || t !== tab) return;
+      st.list = a; st.error = ''; via = a.via || via;
+    } catch (e) { if (seq !== listSeq || t !== tab) return; st.error = errMsg(e); }
+    drawErrors(); drawList(); report();
+  }
+  function drawList() {
+    const st = S[tab], isT = tab === 'topics';
+    $('int-l').style.display = isT ? '' : 'none';
+    $('prefix').placeholder = isT ? 'topic name starts with…' : 'group name starts with…';
+    if (!st.list) { $('list').innerHTML = st.error ? '' : '<div class="empty">loading…</div>'; return; }
+    const a = st.list, items = (isT ? a.topics : a.groups) || [];
+    const showInt = $('internal').checked;
+    const shown = items.filter(x => isT ? (showInt || !x['internal']) : true).sort((x, y) => String(isT ? x.name : x.group).localeCompare(String(isT ? y.name : y.group)));
+    const html = shown.map(x => {
+      const name = isT ? x.name : x.group;
+      const meta = isT ? (x.error ? String(x.error) : `${int(x.partitions)} p · r${int(x.replication_factor)}`) : String(x.state || x.protocol_type || '');
+      return `<div class="item ${x['internal'] ? 'dim' : ''} ${st.sel === name ? 'on' : ''}" data-n="${esc(name)}" title="${esc(name)}"><span class="nm">${esc(name)}</span><span class="ct ${x.error ? 'warn' : ''}">${esc(meta)}</span></div>`;
+    });
+    if (!shown.length) html.push(`<div class="empty">${items.length ? 'Only internal topics match. Tick the box to show them.' : (prefixNow() ? 'Nothing starts with that.' : (isT ? 'No topics.' : 'No consumer groups.'))}</div>`);
+    if (a.truncated) html.push('<div class="note warn">The list stops at 1000 names. Type a start of the name to narrow it.</div>');
+    if (a.incomplete) {
+      const who = (Array.isArray(a.incomplete) ? a.incomplete : [a.incomplete]).map(x => x && typeof x === 'object' ? `broker ${x.broker}: ${x.error}` : String(x)).join('; ');
+      html.push(`<div class="note warn">A broker did not answer (${esc(who)}). The groups it coordinates are missing.</div>`);
+    }
+    $('list').innerHTML = html.join('');
+    $('list').querySelectorAll('.item').forEach(el => el.onclick = () => select(el.dataset.n));
+  }
+  let ptimer = 0;
+  $('prefix').oninput = () => { clearTimeout(ptimer); ptimer = setTimeout(() => loadList(false), 400); };
+  $('internal').onchange = drawList;
+
+  // ---- the open topic or group ------------------------------------------------------------------------
+  function select(name) {
+    S[tab].sel = name; S[tab].detail = null; S[tab].derr = ''; msg = null;
+    drawList(); $('t-name').textContent = name; $('t-meta').textContent = '';
+    $('detail').innerHTML = '<div class="empty">loading…</div>';
+    loadDetail();
+  }
+  async function loadDetail() {
+    const t = tab, st = S[t], name = st.sel;
+    if (!name) return;
+    const seq = ++detSeq;
+    try {
+      const a = await kafka(t === 'topics' ? { op: 'topic', topic: name } : { op: 'group', group: name });
+      if (seq !== detSeq || t !== tab || st.sel !== name) return;
+      st.detail = a; via = a.via || via; st.derr = '';
+    } catch (e) { if (seq !== detSeq || t !== tab || st.sel !== name) return; st.derr = errMsg(e); }
+    drawDetail(); report();
+  }
+  function drawDetail() {
+    const st = S[tab];
+    if (!st.sel) { $('t-name').textContent = '—'; $('t-meta').textContent = ''; $('detail').innerHTML = `<div class="empty">Pick a ${tab === 'topics' ? 'topic' : 'group'} on the left.</div>`; return; }
+    $('t-name').textContent = st.sel;
+    if (st.derr) { $('t-meta').textContent = ''; $('detail').innerHTML = `<div class="empty bad-t">${esc(st.derr)}</div>`; return; }
+    if (!st.detail) { $('t-meta').textContent = ''; $('detail').innerHTML = '<div class="empty">loading…</div>'; return; }
+    const top = $('detail').scrollTop;   // a refresh keeps the place you were reading
+    if (tab === 'topics') drawTopic(st.detail); else drawGroup(st.detail);
+    $('detail').scrollTop = top;
+  }
+
+  // A topic: partitions, the messages view, and the settings set on it.
+  const unhealthy = p => p.leader == null || (Array.isArray(p.replicas) && Array.isArray(p.in_sync) && p.in_sync.length < p.replicas.length);
+  function drawTopic(a) {
+    const ps = a.partitions || [];
+    // A partition with no leader has an error too (its offsets cannot be asked): count it once, as no leader.
+    const noLeader = ps.filter(p => p.leader == null).length, under = ps.filter(p => p.leader != null && unhealthy(p)).length, errs = ps.filter(p => p.error && p.leader != null).length;
+    const held = ps.reduce((s, p) => s + (p.next_offset != null && p.first_offset != null ? p.next_offset - p.first_offset : 0), 0);
+    $('t-meta').innerHTML = `${int(ps.length)} partitions · ${int(held)} offsets held${a['internal'] ? ' · internal' : ''} · ` +
+      (noLeader || under || errs ? [noLeader && `<span class="bad-t">${noLeader} with no leader</span>`, under && `<span class="bad-t">${under} under-replicated</span>`, errs && `<span class="warn">${errs} not answered</span>`].filter(Boolean).join(' · ') : '<span class="good">all in sync</span>');
+    const rows = ps.map(p => {
+      const bad = unhealthy(p);
+      const flags = (p.leader == null ? '<span class="tag bad-t">no leader</span>' : '') + (p.leader != null && bad ? '<span class="tag bad-t">under-replicated</span>' : '') + (p.offline && p.offline.length ? `<span class="tag bad-t">offline ${esc(p.offline.join(','))}</span>` : '');
+      const first = p.first_offset, next = p.next_offset;
+      const offs = p.error ? `<td colspan="3" class="warn">${esc(p.error)}</td>` : `<td class="num">${int(first)}</td><td class="num">${int(next)}</td><td class="num">${first != null && next != null ? int(next - first) : '–'}</td>`;
+      return `<tr class="${bad || (p.offline && p.offline.length) ? 'bad' : ''} ${msg && msg.partition === p.partition ? 'sel' : ''}"><td class="num">${esc(p.partition)}</td><td>${p.leader == null ? '<span class="null">none</span>' : esc(p.leader)}${flags}</td><td>${esc((p.replicas || []).join(','))}</td><td>${esc((p.in_sync || []).join(','))}</td>${offs}<td><button data-p="${esc(p.partition)}" title="Read the last messages of this partition">messages</button></td></tr>`;
+    }).join('');
+    const set = Object.entries(a.settings || {});
+    $('detail').innerHTML = `<div class="section">Partitions</div>` +
+      (ps.length ? `<table><thead><tr><th class="num">#</th><th>leader</th><th>replicas</th><th>in sync</th><th class="num">first offset</th><th class="num">next offset</th><th class="num">messages held</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="empty">The topic has no partitions.</div>') +
+      `<div class="note">Messages held is next minus first offset. On a compacted topic fewer messages are there.</div>` +
+      `<div class="section">Last messages</div><div id="msgbox"></div>` +
+      `<div class="section">Settings set on this topic</div>` +
+      (a.settings_error ? `<div class="note warn">The settings could not be read: ${esc(a.settings_error)}</div>` : set.length ? `<table><tbody>${set.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</tbody></table>` : '<div class="note">None: every setting is the broker\'s default.</div>');
+    $('detail').querySelectorAll('button[data-p]').forEach(b => b.onclick = () => openMessages(+b.dataset.p));
+    drawMsgBox();
+  }
+
+  // ---- messages: read on demand only ------------------------------------------------------------------
+  function openMessages(p) {
+    if (!msg || msg.partition !== p) msg = { partition: p, from: 'latest', limit: 20, result: null, error: '', busy: false, next: null };
+    drawTopic(S.topics.detail);
+    $('msgbox').scrollIntoView({ block: 'nearest' });
+  }
+  // Nothing to continue from when the last read ended at the partition's end.
+  const canContinue = m => m.next != null && m.result && m.next < m.result.next_offset;
+  function drawMsgBox() {
+    const box = $('msgbox'); if (!box) return;
+    if (!msg) { box.innerHTML = '<div class="note">Press "messages" on a partition to read its last messages. They are read when you press Read, never on a timer.</div>'; return; }
+    if (msg.from === 'continue' && !canContinue(msg)) msg.from = 'latest';
+    const lim = [10, 20, 50, 100].map(n => `<option ${n === msg.limit ? 'selected' : ''}>${n}</option>`).join('');
+    box.innerHTML = `<div class="toolbar"><span class="sub">partition ${esc(msg.partition)}</span>
+      <span class="seg"><button data-f="latest" class="${msg.from === 'latest' ? 'on' : ''}">latest</button><button data-f="earliest" class="${msg.from === 'earliest' ? 'on' : ''}">earliest</button><button data-f="continue" class="${msg.from === 'continue' ? 'on' : ''}" ${canContinue(msg) ? '' : 'disabled'} title="Read on from where the last answer stopped">continue</button></span>
+      <select id="m-limit" title="Messages to read, at most 100">${lim}</select>
+      <button id="m-read" class="primary" ${msg.busy ? 'disabled' : ''}>${msg.busy ? 'reading…' : 'Read'}</button></div><div id="m-out"></div>`;
+    box.querySelectorAll('button[data-f]').forEach(b => b.onclick = () => { msg.from = b.dataset.f; drawMsgBox(); });
+    $('m-limit').onchange = e => { msg.limit = +e.target.value; };
+    $('m-read').onclick = readMessages;
+    drawMsgOut();
+  }
+  // A key, a value or a header's value: JSON as text, base64 as such, nothing as a missing key, a tombstone or an empty header.
+  // `what` is 'key', 'value' or 'header'.
+  function val(v, enc, cut, bytesN, what) {
+    let h;
+    if (v == null) h = `<span class="null">${what === 'key' ? 'no key' : what === 'value' ? 'no value (a tombstone)' : 'no value'}</span>`;
+    else if (enc === 'base64') h = `<span class="tag warn">base64</span><pre class="v n">${esc(String(v))}</pre>`;
+    else if (typeof v === 'object') { const one = J(v); h = `<pre class="v">${esc(one.length <= 60 ? one : J(v, null, 2))}</pre>`; }
+    else h = `<pre class="v s">${esc(String(v))}</pre>`;
+    if (cut) h += `<div class="warn">cut${bytesN != null ? ', the whole one is ' + bytes(bytesN) : ''}</div>`;
+    return h;
+  }
+  function drawMsgOut() {
+    const out = $('m-out'); if (!out || !msg) return;
+    if (msg.error) { out.innerHTML = `<div class="empty bad-t">${esc(msg.error)}</div>`; return; }
+    const r = msg.result; if (!r) { out.innerHTML = ''; return; }
+    const ms = r.messages || [];
+    const head = `<div class="note">offsets ${int(r.first_offset)} to ${int(r.next_offset)} held${r.truncated ? ' · <span class="warn">the answer stopped at about 256 KiB: press continue to read on</span>' : ''}${r.via ? ' · via ' + esc(r.via) : ''}. Avro and Protobuf values are bytes and show as base64.</div>`;
+    if (!ms.length) { out.innerHTML = head + '<div class="empty">No messages in that range.</div>'; return; }
+    const hdrs = m => (m.headers || []).length ? m.headers.map(h => `<div class="hd"><span class="k">${esc(h.name)}</span>: ${val(h.value, h.value_encoding, h.value_truncated, h.value_bytes, 'header')}</div>`).join('') : '<span class="null">none</span>';
+    const rows = ms.map(m => `<tr><td class="num">${esc(m.offset)}</td><td title="${esc(m.time || '')} (${esc(m.timestamp)})">${when(m.time)}</td><td class="msg mk">${val(m.key, m.key_encoding, m.key_truncated, m.key_bytes, 'key')}</td><td class="msg mv">${val(m.value, m.value_encoding, m.value_truncated, m.value_bytes, 'value')}</td><td class="msg mh">${hdrs(m)}</td></tr>`).join('');
+    out.innerHTML = head + `<table><thead><tr><th class="num">offset</th><th>time</th><th>key</th><th>value</th><th>headers</th></tr></thead><tbody>${rows}</tbody></table>`;
+  }
+  // The date on one line and the time on the next, so the column stays narrow.
+  const when = t => { const x = String(t || '').match(/^(\d{4}-\d\d-\d\d)T([\d:.]+)Z?$/); return x ? `<span class="null">${esc(x[1])}</span><br>${esc(x[2])}` : esc(t || ''); };
+  async function readMessages() {
+    const m = msg, topic = S.topics.sel;
+    if (!m || !topic || m.busy) return;
+    m.busy = true; m.error = ''; drawMsgBox();
+    const from = m.from === 'continue' && m.next != null ? m.next : m.from === 'earliest' ? 'earliest' : 'latest';
+    try {
+      const a = await kafka({ op: 'messages', topic, partition: m.partition, from, limit: Math.min(100, Math.max(1, m.limit)) });
+      m.result = a; m.next = a.continue_from ?? null; via = a.via || via;
+    } catch (e) { m.error = errMsg(e); }
+    m.busy = false;
+    // Another topic was opened meanwhile (msg is another object, or none): this answer is dropped. Switching tab keeps msg.
+    if (msg === m) drawMsgBox();
+  }
+
+  // A group: state, members, lag.
+  const stateCls = s => s === 'Stable' ? 'good' : s === 'Empty' ? 'warn' : s === 'Dead' ? 'bad-t' : 'warn';
+  function drawGroup(a) {
+    // Partitions of unknown lag first, then the most lag.
+    const lagKey = o => o.lag == null ? Infinity : o.lag;
+    const offs = (a.offsets || []).slice().sort((x, y) => lagKey(y) === lagKey(x) ? 0 : lagKey(y) > lagKey(x) ? 1 : -1);
+    const anyErr = offs.some(o => o.error);
+    const shownMembers = (a.members || []).length;
+    $('t-meta').innerHTML = `<span class="${stateCls(a.state)}">${esc(a.state || '?')}</span> · ${int(a.member_count ?? shownMembers)} members · total lag <b>${int(a.lag)}</b>${a.lag_unknown_partitions ? ` <span class="warn">(${int(a.lag_unknown_partitions)} unknown)</span>` : ''}${a.coordinator != null ? ' · coordinator broker ' + esc(a.coordinator) : ''}`;
+    let h = '';
+    if (a.state === 'Dead' && !offs.length) h += '<div class="note warn">Dead with no offsets: the group does not exist, or it was removed.</div>';
+    if (a.state === 'Empty') h += '<div class="note">No member is connected. Its committed offsets are still kept.</div>';
+    if (a.lag_unknown_partitions) h += `<div class="note warn">${int(a.lag_unknown_partitions)} partitions have no known next offset. The total lag leaves them out.</div>`;
+    if (a.truncated) h += '<div class="note warn">The answer stops at 1000 offsets.</div>';
+    h += '<div class="section">Offsets, unknown lag first, then most lag</div>';
+    h += offs.length ? `<table><thead><tr><th>topic</th><th class="num">partition</th><th class="num">committed</th><th class="num">next offset</th><th class="num">lag</th>${anyErr ? '<th>why</th>' : ''}</tr></thead><tbody>${offs.map(o => `<tr class="${o.error ? 'bad' : ''}"><td>${esc(o.topic)}</td><td class="num">${esc(o.partition)}</td><td class="num">${o.committed == null ? '<span class="null">none</span>' : int(o.committed)}</td><td class="num">${o.next_offset == null ? '<span class="null">unknown</span>' : int(o.next_offset)}</td><td class="num ${o.lag > 0 ? 'warn' : ''}">${o.lag == null ? '–' : int(o.lag)}</td>${anyErr ? `<td class="warn">${esc(o.error || '')}</td>` : ''}</tr>`).join('')}</tbody></table>` : '<div class="note">No committed offsets.</div>';
+    h += '<div class="section">Members</div>';
+    if (a.members_error) h += `<div class="note warn">The members could not be read: ${esc(a.members_error)}. A group of the newer consumer protocol can do this; its offsets and lag above still stand.</div>`;
+    else {
+      if (a.member_count != null && a.member_count > shownMembers) h += `<div class="note warn">The group has ${int(a.member_count)} members; the answer lists the first ${int(shownMembers)}.</div>`;
+      h += shownMembers ? `<table><thead><tr><th>client</th><th>host</th><th>assigned partitions</th></tr></thead><tbody>${a.members.map(m => `<tr><td title="${esc(m.member)}">${esc(m.client_id || m.member)}</td><td>${esc(m.host || '')}</td><td>${Object.entries(m.partitions || {}).map(([t, p]) => `${esc(t)}: ${esc((p || []).join(','))}`).join(' · ') || '<span class="null">none</span>'}</td></tr>`).join('')}</tbody></table>` : '<div class="note">No members.</div>';
+    }
+    $('detail').innerHTML = h;
+  }
+
+  // ---- tabs, reading again ------------------------------------------------------------------------------
+  $('tabs').querySelectorAll('button').forEach(b => b.onclick = () => {
+    tab = b.dataset.t; $('tabs').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    $('prefix').value = '';
+    drawErrors(); drawList(); drawDetail(); loadList(!!S[tab].list); if (S[tab].sel) loadDetail();
+  });
+  // What the summary says goes back to Claude: counts, and what failed, never message content.
+  function report() {
+    const st = S[tab], items = st.list ? (tab === 'topics' ? st.list.topics : st.list.groups) || [] : [];
+    const what = tab === 'topics' ? 'topic' : 'group';
+    let t = `Kafka cluster ${quoted(conn)}: ` + (cluster ? `${int((cluster.brokers || []).length)} brokers` : clusterErr ? 'the cluster read failed' : 'no cluster answer yet');
+    t += st.list ? `, ${items.length} ${tab} listed${st.error ? ' (the last read of the list failed)' : ''}` : st.error ? `, the ${tab} list could not be read` : `, ${tab} not listed yet`;
+    if (st.sel) {
+      const d = st.detail;
+      if (st.derr) t += `, ${what} ${quoted(st.sel)} could not be read`;
+      else if (d && tab === 'topics') t += `, topic ${quoted(st.sel)} with ${int((d.partitions || []).length)} partitions, ${(d.partitions || []).filter(unhealthy).length} unhealthy`;
+      else if (d) t += `, group ${quoted(st.sel)} ${quoted(d.state || '?')} with lag ${int(d.lag)}${d.lag_unknown_partitions ? `, ${int(d.lag_unknown_partitions)} partitions of unknown lag` : ''}`;
+    }
+    krust.report({ text: t });
+  }
+  // Every read is guarded: a failure in one never stops the timer or the others.
+  async function refresh() {
+    lastRead = Date.now();
+    const done = await Promise.allSettled([loadCluster(), loadList(true), loadDetail()]);
+    for (const r of done) if (r.status === 'rejected') console.error(r.reason);
+  }
+  // Automatic reads (the timer, coming back into view) keep at least 10 s apart. ↻ and the filter box read at once.
+  const MIN_GAP = 10000;
+  let lastRead = 0;
+  const due = () => Date.now() - lastRead >= MIN_GAP - 50;
+  $('reload').onclick = () => refresh();
+  let timer = 0;
+  function schedule() {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      try { if (!document.hidden && due()) await refresh(); }
+      finally { schedule(); }
+    }, Math.max(10, +$('every').value) * 1000);
+  }
+  $('every').onchange = schedule;
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && due()) refresh(); schedule(); });
+
+  drawList(); drawStats();
+  try { await refresh(); } finally { schedule(); }
+})();
+</script>
+</body></html>

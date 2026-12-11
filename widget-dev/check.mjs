@@ -12,7 +12,7 @@ import { ROOT, WIDGETS, NAME, git, gitOr, digestAt, digestOnDisk } from './lib.m
 const MAX_FILES = 500;
 const MAX_BYTES = 32 * 1024 * 1024;
 const LIBS = new Set(['uPlot.iife.min.js', 'uPlot.min.css', 'echarts.min.js']);   // what Krust serves under _lib/
-const CONNECTORS = new Set(['redis', 'postgres', 'mongodb']);
+const CONNECTORS = new Set(['redis', 'postgres', 'mongodb', 'mysql', 'http-api', 'kafka', 'clickhouse']);
 // Plugins in Krust's official marketplace whose connections a widget may read through.
 const PLUGINS = new Set(['opensearch', 'opensearch-operations', 'datadog']);
 const SEMVER = /^\d+\.\d+\.\d+$/;

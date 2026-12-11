@@ -1,0 +1,382 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="_lib/uPlot.min.css">
+<script src="_lib/uPlot.iife.min.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; color: var(--krust-fg); font: 12px var(--krust-font); }
+  /* The parts keep the room they need: the page fits when there is room and scrolls when there is not. */
+  body { display: flex; flex-direction: column; padding: 8px 10px; box-sizing: border-box; gap: 6px; overflow: auto; }
+  body > * { flex: none; }
+  * { box-sizing: border-box; }
+  header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h1 { font-size: 14px; margin: 0; }
+  .sub { color: var(--krust-muted); font: 11px var(--krust-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #6fd08c; display: inline-block; flex: none; }
+  .dot.paused { background: var(--krust-muted); } .dot.err { background: #ff8a84; }
+  .dot.live { animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  select, button { font: 11px var(--krust-mono); color: var(--krust-fg); background: transparent; border: 1px solid var(--krust-grid); border-radius: 5px; padding: 2px 6px; cursor: pointer; }
+  select option { background: var(--krust-bg); }
+  #error { color: #ff8a84; font: 11px var(--krust-mono); white-space: pre-wrap; }
+  #error:empty { display: none; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; }
+  .stat { border: 1px solid var(--krust-grid); border-radius: 8px; padding: 5px 9px; min-width: 0; }
+  .stat .k { color: var(--krust-muted); font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat .v { font: 600 17px var(--krust-mono); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat .d { color: var(--krust-muted); font: 10px var(--krust-mono); line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+  .bad { color: #ff8a84 !important; } .warn { color: #f5c26b !important; } .ok { color: #6fd08c; }
+  .charts { flex: 1.2 0 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); grid-auto-rows: minmax(150px, 1fr); gap: 6px; }
+  .card { display: flex; flex-direction: column; min-height: 0; min-width: 0; border: 1px solid var(--krust-grid); border-radius: 8px; padding: 5px 9px; }
+  .card .name { color: var(--krust-muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; font-size: 10px; margin-bottom: 2px; display: flex; justify-content: space-between; gap: 8px; }
+  .card .name span:first-child { flex: none; white-space: nowrap; }
+  .card .name span:last-child { text-transform: none; font-weight: 400; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .tables { flex: 1 0 200px; min-height: 0; }
+  .tables .card { height: 100%; }
+  /* The plot is laid over its area, so a drawn chart never holds the area open when the page shrinks. */
+  .chart { flex: 1; min-height: 0; position: relative; }
+  .chart > .uplot { position: absolute; left: 0; top: 0; max-width: 100%; overflow: hidden; }
+  .chart[data-note]::before { content: attr(data-note); color: var(--krust-muted); font-size: 11px; }
+  .scroll { flex: 1; min-height: 0; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font: 10.5px var(--krust-mono); }
+  th { text-align: left; color: var(--krust-muted); font-weight: 500; position: sticky; top: 0; background: var(--krust-bg); padding: 2px 4px; white-space: nowrap; }
+  td { padding: 2px 4px; border-top: 1px solid var(--krust-grid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+  td.n, th.n { text-align: right; }
+  .empty { color: var(--krust-muted); padding: 6px 2px; }
+  .uplot .u-legend { font-size: 10px; margin: 0; }
+  .uplot .u-legend .u-series { padding: 0 4px; }
+</style></head>
+<body>
+  <header>
+    <h1>ClickHouse monitor</h1>
+    <span class="dot live" id="dot"></span>
+    <span class="sub" id="sub">connecting…</span>
+    <span style="flex:1"></span>
+    <select id="every" title="Poll interval"><option value="2">2 s</option><option value="5">5 s</option><option value="10">10 s</option><option value="30">30 s</option></select>
+    <select id="win" title="Chart window"><option value="300">5 min</option><option value="900">15 min</option><option value="1800">30 min</option></select>
+    <button id="pause">❚❚ pause</button>
+  </header>
+  <div id="error"></div>
+  <div class="stats">
+    <div class="stat" title="Queries started per second, minus this widget's own requests (each one is a SelectQuery)"><div class="k">Queries / s</div><div class="v" id="s-qps">–</div><div class="d" id="d-qps"></div></div>
+    <div class="stat" title="Queries that ended in an error, per second, minus this widget's own statements that failed"><div class="k">Failed / s</div><div class="v" id="s-fail">–</div><div class="d" id="d-fail"></div></div>
+    <div class="stat" title="Queries running now, not counting this widget's own request"><div class="k">Running</div><div class="v" id="s-run">–</div><div class="d" id="d-run"></div></div>
+    <div class="stat" title="Rows written by INSERT per second"><div class="k">Inserted rows / s</div><div class="v" id="s-ins">–</div><div class="d" id="d-ins"></div></div>
+    <div class="stat" title="Memory the server tracks for its queries, merges and caches"><div class="k">Memory tracked</div><div class="v" id="s-mem">–</div><div class="d" id="d-mem"></div></div>
+    <div class="stat" title="Background merges running now"><div class="k">Merges</div><div class="v" id="s-merge">–</div><div class="d" id="d-merge"></div></div>
+    <div class="stat" title="The most active parts in one partition of any table. Too many parts make inserts slow down, then fail."><div class="k">Max parts</div><div class="v" id="s-parts">–</div><div class="d" id="d-parts"></div></div>
+    <div class="stat" title="Largest delay of a replica behind its queue"><div class="k">Replica delay</div><div class="v" id="s-lag">–</div><div class="d" id="d-lag"></div></div>
+    <div class="stat" title="Replicas that are read-only, for example when they lost Keeper"><div class="k">Read-only replicas</div><div class="v" id="s-ro">–</div><div class="d" id="d-ro"></div></div>
+    <div class="stat" title="Inserts being delayed now, and inserts refused per second, because of too many parts. Below: delayed and refused since the server started."><div class="k">Delayed / rejected</div><div class="v" id="s-dly">–</div><div class="d" id="d-dly"></div></div>
+  </div>
+  <div class="charts">
+    <div class="card"><div class="name"><span>Queries / s</span><span>without this widget's</span></div><div class="chart" id="c-q" data-note="collecting…"></div></div>
+    <div class="card"><div class="name"><span>Rows / s</span><span></span></div><div class="chart" id="c-rows" data-note="collecting…"></div></div>
+    <div class="card"><div class="name"><span>Running queries &amp; merges</span><span></span></div><div class="chart" id="c-run" data-note="collecting…"></div></div>
+    <div class="card"><div class="name"><span>Memory tracked</span><span></span></div><div class="chart" id="c-mem" data-note="collecting…"></div></div>
+  </div>
+  <div class="tables">
+    <div class="card"><div class="name"><span>Largest tables</span><span id="tab-sub"></span></div><div class="scroll" id="t-tab"></div></div>
+  </div>
+<script>
+// Needs: a Krust ClickHouse connection (plugin "clickhouse"). Polls the system tables with SELECT statements,
+// which the connector sends read-only. History lives in the page only, from when it opened.
+// Defaults are the test lab's (widget-dev/lab). Values Krust fills in from widget.json's params come last.
+const CONFIG = {
+  connection: 'krust-lab-clickhouse-widget-lab',   // the lab's ClickHouse
+  every: 5,               // seconds between polls: 2, 5, 10 or 30
+  window: 900,            // seconds of chart history: 300, 900 or 1800
+  maxTables: 30,          // largest tables listed at most
+  ...((window.krust && krust.config) || {}),
+};
+
+(async () => {
+  await krust.ready;
+  const $ = id => document.getElementById(id);
+  const T = () => krust.theme;
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // Names come from the data, and anyone who can create a table picks them. krust.report's text
+  // goes back to Claude: quote names, short and in a plain character set, so they read as data.
+  const quoted = s => JSON.stringify(String(s).replace(/[^\w.:\/@#{}-]/g, '?').slice(0, 60));
+  const bytes = v => { if (v == null || isNaN(v)) return '–'; const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB']; let i = 0; while (Math.abs(v) >= 1024 && i < u.length - 1) { v /= 1024; i++; } return (i ? v.toFixed(v < 10 ? 1 : 0) : Math.round(v)) + ' ' + u[i]; };
+  const num = v => v == null || isNaN(v) ? '–' : Math.abs(v) >= 1e9 ? (v / 1e9).toFixed(1) + 'B' : Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : Math.abs(v) >= 1e3 ? (v / 1e3).toFixed(1) + 'k' : Math.abs(v) >= 10 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
+  const dur = s => { if (s == null || isNaN(s)) return '–'; s = Math.max(0, s); if (s < 1) return Math.round(s * 1000) + ' ms'; if (s < 60) return s.toFixed(1) + ' s'; if (s < 3600) return Math.floor(s / 60) + 'm ' + Math.floor(s % 60) + 's'; if (s < 86400) return Math.floor(s / 3600) + 'h ' + Math.floor(s % 3600 / 60) + 'm'; return Math.floor(s / 86400) + 'd ' + Math.floor(s % 86400 / 3600) + 'h'; };
+  const set = (id, v, cls) => { const el = $(id); el.textContent = v; el.className = 'v' + (cls ? ' ' + cls : ''); };
+  const det = (id, v, cls) => { const el = $(id); el.textContent = v; el.className = 'd' + (cls ? ' ' + cls : ''); };
+  // A null from the server (nan, inf) stays unknown; text from the server is turned into a number.
+  const val = v => v == null ? null : +v;
+  const errMsg = e => {
+    const m = String((e && (e.message || e.code)) || e).slice(0, 400);
+    return e && e.code === 'forbidden' ? `${m}\nA widget can run only what Krust runs without asking (SELECT, WITH, SHOW, DESCRIBE, EXPLAIN and EXISTS), and only through the tools its widget.json lists under reads.` : m;
+  };
+  // A statement the server will not run for this user, or for which it has no table: asking again does not help.
+  const refusal = e => (e && e.code === 'forbidden') || /Code: (497|164|60|47)\b/.test(String((e && e.message) || ''));
+  const conn = CONFIG.connection;
+  const pick = (id, v, fallback) => { const ok = [...$(id).options].some(o => +o.value === +v); $(id).value = String(ok ? +v : fallback); };
+  pick('every', CONFIG.every, 5); pick('win', CONFIG.window, 900);
+  const maxT = Math.max(1, Math.min(200, Math.floor(+CONFIG.maxTables) || 30));
+  const SLOW_EVERY = 6;   // the table list and the process count are read on every 6th poll
+  const KEEP = 1800;      // seconds of history kept, the longest window
+  const interval = () => +$('every').value;
+
+  // ---- requests ---------------------------------------------------------------------------------
+  // One statement per call. krust.call gives the connector's answer as an object:
+  // { columns: [{name, type}], rows: [[…]], server, … }. Each row is turned into an object by column
+  // name. A UInt64 beyond 2^53 comes as text, so every number is read with +. A failed statement
+  // throws { code, message }, and the message is the server's own: "ClickHouse: Code: 60. DB::Exception: …".
+  let own = 0;       // statements this widget has sent: each is one query, and a SelectQuery
+  let ownFail = 0;   // of those, the ones the server answered with an error: each is a FailedQuery
+  async function ch(sql) {
+    own++;
+    let r;
+    try {
+      r = await krust.call('krust_plugin__clickhouse__query', { sql, target: conn });
+    } catch (e) {
+      if (e && e.code === 'forbidden') own--; else ownFail++;   // a refused call never reached the server
+      throw e;
+    }
+    if (!r || !Array.isArray(r.rows) || !Array.isArray(r.columns)) throw new Error(typeof r === 'string' ? r.slice(0, 300) : 'The connection answered with no rows.');
+    if (r.truncated) throw new Error('The answer to one statement was cut at 1000 rows or 256 KiB.');
+    return r;
+  }
+  const rowsOf = a => a.rows.map(row => Object.fromEntries(a.columns.map((c, i) => [c.name, row[i]])));
+
+  const list = a => a.map(s => `'${s}'`).join(', ');
+  const EVENTS = ['Query', 'SelectQuery', 'InsertQuery', 'FailedQuery', 'InsertedRows', 'InsertedBytes', 'SelectedRows', 'MergedRows', 'DelayedInserts', 'RejectedInserts'];
+  const METRICS = ['Query', 'TCPConnection', 'HTTPConnection', 'Merge', 'PartMutation', 'ReplicatedChecks', 'MemoryTracking', 'ReadonlyReplica', 'DelayedInserts'];
+  const ASYNC = ['Uptime', 'MaxPartCountForPartition', 'ReplicasMaxAbsoluteDelay', 'ReplicasMaxQueueSize'];
+  // Counters, current values and asynchronous metrics in one answer: 23 rows at most. The server leaves out
+  // a counter that is still 0.
+  const MAIN_SQL = `SELECT 'e' AS src, event AS name, toFloat64(value) AS value FROM system.events WHERE event IN (${list(EVENTS)}) UNION ALL SELECT 'm', metric, toFloat64(value) FROM system.metrics WHERE metric IN (${list(METRICS)}) UNION ALL SELECT 'a', metric, value FROM system.asynchronous_metrics WHERE metric IN (${list(ASYNC)})`;
+  const START_SQL = 'SELECT version() AS version';
+  // The server's own limits on parts: the tiles colour from them. A table can set its own.
+  const LIMITS_SQL = "SELECT name, value FROM system.merge_tree_settings WHERE name IN ('parts_to_delay_insert', 'parts_to_throw_insert')";
+  // Active parts of every database but the system ones, summed per table. Table names show on the board.
+  const TABLES_SQL = `SELECT database, table, count() AS parts, sum(rows) AS rows, sum(bytes_on_disk) AS bytes FROM system.parts WHERE active AND database NOT IN ('system', 'INFORMATION_SCHEMA', 'information_schema') GROUP BY database, table ORDER BY bytes DESC LIMIT ${maxT}`;
+  // A count and the longest time only: no query text, no user. This statement leaves itself out.
+  const PROC_SQL = 'SELECT count() AS n, max(elapsed) AS longest FROM system.processes WHERE query_id != queryID()';
+
+  let prev = null, paused = false, timer = null, gen = 0, version = null, limits = null, polls = 0;
+  // What the two slow reads last said. A refused one is not asked again until the page is reopened.
+  const parts = { tabs: null, err: '', refused: false, dirty: true };
+  const procs = { n: null, longest: null, at: 0, err: '', refused: false };
+  const RUN_TITLE = "Queries running now, not counting this widget's own request. The connection counts include Krust's own.";
+  const H = { t: [], select: [], insert: [], failed: [], insRows: [], selRows: [], running: [], merges: [], mem: [] };
+
+  // ---- charts ----
+  const plots = {};
+  const sizeOf = el => ({ width: Math.max(100, el.clientWidth), height: Math.max(60, el.clientHeight - (el.querySelector('.u-legend')?.offsetHeight || 22)) });
+  const axisX = () => ({ stroke: T()['--krust-muted'], grid: { stroke: T()['--krust-grid'], width: 1 }, ticks: { show: false }, size: 20 });
+  const axisY = (fmt, extra = {}) => ({ stroke: T()['--krust-muted'], grid: { stroke: T()['--krust-grid'], width: 1 }, ticks: { show: false }, size: 44, values: (u, v) => v.map(fmt), ...extra });
+  const zero = { range: (u, mn, mx) => [0, mx > 0 ? mx * 1.15 : 1] };
+  const S = (label, i, extra = {}) => ({ label, stroke: T()['--krust-series-' + i], width: 1.5, points: { show: false }, ...extra });
+  const DEFS = {
+    q: () => ({ scales: { y: zero }, axes: [axisX(), axisY(num)], series: [{}, S('select', 1, { value: (u, v) => num(v) }), S('insert', 3, { value: (u, v) => num(v) }), S('failed', 6, { value: (u, v) => num(v) })] }),
+    rows: () => ({ scales: { y: zero }, axes: [axisX(), axisY(num)], series: [{}, S('inserted', 3, { value: (u, v) => num(v) }), S('selected', 2, { value: (u, v) => num(v) })] }),
+    run: () => ({ scales: { y: { range: (u, mn, mx) => [0, Math.max(4, Math.ceil(mx * 1.2))] } }, axes: [axisX(), axisY(v => String(v), { incrs: [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000] })], series: [{}, S('running', 5, { value: (u, v) => v ?? '–' }), S('merges', 4, { value: (u, v) => v ?? '–' })] }),
+    mem: () => ({ scales: { y: zero }, axes: [axisX(), axisY(v => bytes(v), { size: 56 })], series: [{}, S('tracked', 2, { value: (u, v) => bytes(v) })] }),
+  };
+  // The page keeps 30 minutes; a chart shows the last `window` seconds of them.
+  const DATA = {
+    q: () => [H.t, H.select, H.insert, H.failed],
+    rows: () => [H.t, H.insRows, H.selRows],
+    run: () => [H.t, H.running, H.merges],
+    mem: () => [H.t, H.mem],
+  };
+  function draw() {
+    const n = H.t.length;
+    if (n < 2 && !Object.keys(plots).length) return;
+    const from = n ? H.t[n - 1] - +$('win').value : 0;
+    let i0 = 0;
+    while (i0 < n && H.t[i0] < from) i0++;
+    for (const k in DEFS) {
+      const el = $('c-' + k);
+      const data = DATA[k]().map(a => a.slice(i0));
+      if (!plots[k]) {
+        delete el.dataset.note;   // "collecting…", shown until a line has two samples
+        plots[k] = new uPlot({ ...sizeOf(el), legend: { show: true, live: false }, cursor: { y: false }, ...DEFS[k]() }, data, el);
+        plots[k].setSize(sizeOf(el));   // shrink once the legend's real height is known
+      } else {
+        plots[k].setData(data);
+        const want = sizeOf(el);   // the legend can wrap onto more lines as its values change
+        if (want.width !== plots[k].width || want.height !== plots[k].height) plots[k].setSize(want);
+      }
+    }
+  }
+  const dropPlots = () => { for (const k in plots) { plots[k].destroy(); delete plots[k]; } };
+  // A page or chart error is not a connection error: it goes to the console and to the error line, and polling goes on.
+  const safe = (what, fn) => { try { fn(); } catch (e) { console.error(`${what}: ${(e && e.message) || e}`); $('error').textContent = `The page could not show ${what}: ${(e && e.message) || e}`; } };
+  window.addEventListener('resize', () => safe('the charts', () => { for (const k in plots) plots[k].setSize(sizeOf($('c-' + k))); }));
+  krust.onThemeChange(() => safe('the charts', () => { dropPlots(); draw(); }));
+
+  // ---- polling ----
+  async function tick(myGen) {
+    if (paused || document.hidden || myGen !== gen) return;
+    const t0 = performance.now();
+    try { await poll(myGen, t0); } catch (e) { console.error(`poll: ${(e && e.message) || e}`); }
+    finally { if (myGen === gen) timer = setTimeout(() => tick(myGen), Math.max(500, interval() * 1000 - (performance.now() - t0))); }
+  }
+  async function poll(myGen, t0) {
+    let s;
+    const slowErrors = [];
+    try {
+      if (!version) {
+        const r = rowsOf(await ch(START_SQL))[0] || {};
+        if (myGen !== gen) return;
+        version = String(r.version ?? '?');
+      }
+      if (!limits) {
+        limits = { delay: 1000, throw: 3000, assumed: true };
+        try {
+          const got = Object.fromEntries(rowsOf(await ch(LIMITS_SQL)).map(r => [r.name, +r.value]));
+          if (got.parts_to_delay_insert > 0 && got.parts_to_throw_insert > 0) limits = { delay: got.parts_to_delay_insert, throw: got.parts_to_throw_insert, assumed: false };
+        } catch (e) { limits.err = errMsg(e); }
+      }
+      const sent = Date.now();
+      const rows = rowsOf(await ch(MAIN_SQL));
+      // The counters were read about halfway through the request.
+      s = { now: (sent + Date.now()) / 2000, own, ownFail, e: {}, m: {}, a: {} };
+      for (const r of rows) if (s[r.src]) s[r.src][r.name] = val(r.value);
+      if (polls % SLOW_EVERY === 0) {
+        if (!parts.refused) {
+          try {
+            parts.tabs = rowsOf(await ch(TABLES_SQL)).map(r => ({ name: r.database + '.' + r.table, parts: +r.parts, rows: +r.rows, bytes: +r.bytes }));
+            parts.err = ''; parts.dirty = true;
+          } catch (e) {
+            parts.err = errMsg(e); parts.dirty = true;
+            if (refusal(e)) parts.refused = true; else slowErrors.push(`tables: ${parts.err}`);
+          }
+        }
+        if (!procs.refused) {
+          try {
+            const p = rowsOf(await ch(PROC_SQL))[0] || {};
+            procs.n = val(p.n); procs.longest = val(p.longest); procs.at = Date.now() / 1000; procs.err = '';
+          } catch (e) {
+            procs.err = errMsg(e);
+            if (refusal(e)) procs.refused = true; else slowErrors.push(`processes: ${procs.err}`);
+          }
+        }
+      }
+      polls++;
+    } catch (e) {
+      if (myGen !== gen) return;
+      $('error').textContent = `${conn}: ${errMsg(e)}`; $('dot').className = 'dot err';
+      return;
+    }
+    if (myGen !== gen) return;
+    $('error').textContent = slowErrors.length ? `${conn}: ${slowErrors.join('\n')}` : ''; $('dot').className = 'dot ' + (paused ? 'paused' : 'live');
+    $('sub').textContent = `${conn} · ClickHouse ${version}${s.a.Uptime != null ? ' · up ' + dur(s.a.Uptime) : ''} · ${Math.round(performance.now() - t0)} ms/poll`;
+    safe('this sample', () => apply(s));
+  }
+  function restart() { clearTimeout(timer); gen++; tick(gen); }
+
+  function apply(s) {
+    const e = s.e, m = s.m, a = s.a;
+    const ev = k => e[k] ?? 0;   // the server leaves out a counter that is still 0
+    const have = k => m[k] != null;
+    const every = interval();
+    // A new baseline, with no rate: the first sample, after a pause or a gap of more than 3 intervals,
+    // and after a restart of the server (a counter went down).
+    const restarted = prev && (EVENTS.some(k => ev(k) < (prev.e[k] ?? 0)) || (a.Uptime != null && prev.a.Uptime != null && a.Uptime < prev.a.Uptime));
+    const base = !prev || restarted || s.now <= prev.now || s.now - prev.now > 3 * every;
+    let qps = null, failRate = null, insRate = null, selRate = null, rate = null;
+    if (!base) {
+      const dt = s.now - prev.now;
+      rate = k => Math.max(0, (ev(k) - (prev.e[k] ?? 0)) / dt);
+      const mine = (s.own - prev.own) / dt;   // this widget's own requests: one Query and one SelectQuery each
+      const mineFail = (s.ownFail - prev.ownFail) / dt;
+      qps = Math.max(0, rate('Query') - mine);
+      const select = Math.max(0, rate('SelectQuery') - mine), insert = rate('InsertQuery');
+      failRate = Math.max(0, rate('FailedQuery') - mineFail); insRate = rate('InsertedRows'); selRate = rate('SelectedRows');
+      H.t.push(s.now);
+      H.select.push(select); H.insert.push(insert); H.failed.push(failRate);
+      H.insRows.push(insRate); H.selRows.push(selRate);
+      H.running.push(have('Query') ? Math.max(0, m.Query - 1) : null); H.merges.push(have('Merge') ? m.Merge : null); H.mem.push(have('MemoryTracking') ? m.MemoryTracking : null);
+      set('s-qps', num(qps));
+      det('d-qps', `select ${num(select)} · insert ${num(insert)}`);
+      set('s-fail', num(failRate), failRate > 0 ? (failRate > 1 ? 'bad' : 'warn') : 'ok');
+      det('d-fail', `${num(ev('FailedQuery'))} since start`);
+      set('s-ins', num(insRate));
+      det('d-ins', `${bytes(rate('InsertedBytes'))}/s written · read ${num(selRate)} rows/s`);
+      const dd = rate('DelayedInserts'), rj = rate('RejectedInserts');
+      set('s-dly', `${num(m.DelayedInserts ?? 0)} / ${num(rj)}`, rj > 0 ? 'bad' : (m.DelayedInserts > 0 || dd > 0) ? 'warn' : 'ok');
+      det('d-dly', `${num(ev('DelayedInserts'))} and ${num(ev('RejectedInserts'))} since start`);
+    } else {
+      // No rate across a gap: a point with no values breaks the lines of the charts.
+      if (H.t.length) { H.t.push(s.now); for (const k in H) if (k !== 't') H[k].push(null); }
+      for (const id of ['s-qps', 's-fail', 's-ins']) set(id, '–');
+      for (const id of ['d-qps', 'd-fail', 'd-ins']) det(id, '');
+      set('s-dly', `${num(m.DelayedInserts ?? 0)} / –`, m.DelayedInserts > 0 ? 'warn' : 'ok');
+      det('d-dly', '');
+    }
+    while (H.t.length && H.t[0] < s.now - KEEP) for (const k in H) H[k].shift();
+
+    // tiles that need no delta
+    set('s-run', have('Query') ? String(Math.max(0, m.Query - 1)) : '–');
+    const age = procs.at ? s.now - procs.at : null;
+    const connections = `${num(m.TCPConnection)} TCP, ${num(m.HTTPConnection)} HTTP`;
+    const ago = x => x < 1 ? 'just now' : `${dur(x)} ago`;
+    let runTitle = RUN_TITLE;
+    if (procs.refused) {
+      det('d-run', `process list refused · ${connections}`);
+      runTitle += `\nThe server refused the process list, so the longest query is not shown, and it is not asked again until the page is reopened: ${procs.err}`;
+    } else if (age == null) {
+      det('d-run', `longest: measuring · ${connections}`);
+    } else {
+      // The process list is read on every 6th poll: its numbers say how old they are, and colour the tile while they are at most one such period old.
+      const fresh = age <= SLOW_EVERY * every + 1;
+      const what = procs.longest == null ? 'longest unknown' : procs.n ? `longest ${dur(procs.longest)}` : 'no queries listed';
+      det('d-run', `${what}, ${ago(age)} · ${connections}`);
+      if (fresh && procs.longest > 300) $('s-run').className = 'v bad'; else if (fresh && procs.longest > 30) $('s-run').className = 'v warn';
+    }
+    $('s-run').parentNode.title = runTitle;
+    set('s-mem', have('MemoryTracking') ? bytes(m.MemoryTracking) : 'n/a');
+    det('d-mem', 'queries, merges and caches together');
+    set('s-merge', have('Merge') ? String(m.Merge) : 'n/a');
+    det('d-merge', `${rate ? `${num(rate('MergedRows'))} rows merged/s · ` : ''}${num(m.PartMutation ?? 0)} mutations`);
+    const mp = a.MaxPartCountForPartition;
+    const L = limits || { delay: 1000, throw: 3000, assumed: true };
+    set('s-parts', mp == null ? 'n/a' : num(mp), mp == null ? '' : mp >= L.throw ? 'bad' : mp >= L.delay ? 'warn' : 'ok');
+    det('d-parts', `inserts slow from ${L.delay}, refused from ${L.throw}${L.assumed ? ' (assumed)' : ''}`);
+    $('s-parts').parentNode.title = `The most active parts in one partition of any table of the server, system log tables included. Too many parts make inserts slow down, then fail. A table can set its own limits.${L.err ? `\nThe server's limits could not be read: ${L.err}` : ''}`;
+    const lag = a.ReplicasMaxAbsoluteDelay;
+    set('s-lag', lag == null ? 'n/a' : dur(lag), lag > 300 ? 'bad' : lag > 30 ? 'warn' : lag != null ? 'ok' : '');
+    det('d-lag', a.ReplicasMaxQueueSize != null ? `largest replica queue ${num(a.ReplicasMaxQueueSize)} · ${num(m.ReplicatedChecks ?? 0)} checks` : 'no replicated tables');
+    set('s-ro', have('ReadonlyReplica') ? String(m.ReadonlyReplica) : 'n/a', m.ReadonlyReplica > 0 ? 'bad' : have('ReadonlyReplica') ? 'ok' : '');
+    det('d-ro', 'replicated tables that cannot take writes');
+
+    // largest tables, refreshed on every 6th poll
+    if (parts.dirty) {
+      parts.dirty = false;
+      if (parts.refused) {
+        $('tab-sub').textContent = 'refused by the server';
+        $('t-tab').innerHTML = `<div class="empty">The server refused the list of tables: ${esc(parts.err)} It is not asked again until the page is reopened.</div>`;
+      } else if (parts.tabs) {
+        $('tab-sub').textContent = parts.tabs.length >= maxT ? `the ${parts.tabs.length} largest, active parts only` : 'active parts only';
+        $('t-tab').innerHTML = parts.tabs.length
+          ? `<table><tr><th>table</th><th class="n">parts</th><th class="n">rows</th><th class="n">size on disk</th></tr>${parts.tabs.map(t => `<tr><td title="${esc(t.name)}">${esc(t.name)}</td><td class="n">${num(t.parts)}</td><td class="n">${num(t.rows)}</td><td class="n">${bytes(t.bytes)}</td></tr>`).join('')}</table>`
+          : '<div class="empty">No tables outside the system databases.</div>';
+      }
+    }
+
+    prev = s;
+    safe('the charts', draw);
+    const big = parts.tabs && parts.tabs[0] ? `; largest table ${quoted(parts.tabs[0].name)} (${bytes(parts.tabs[0].bytes)}, ${num(parts.tabs[0].rows)} rows)` : '';
+    const running = have('Query') ? Math.max(0, m.Query - 1) : 'n/a';
+    krust.report({ text: `ClickHouse ${quoted(conn)}: ${qps == null ? 'measuring' : `${num(qps)} queries/s, ${num(failRate)} failed/s, ${num(insRate)} rows inserted/s, ${num(selRate)} rows read/s`}, ${running} running, memory ${have('MemoryTracking') ? bytes(m.MemoryTracking) : 'n/a'}, ${have('Merge') ? m.Merge : 'n/a'} merges, max ${mp == null ? 'n/a' : num(mp)} parts in a partition, replica delay ${lag == null ? 'n/a' : dur(lag)}, ${m.ReadonlyReplica ?? 0} read-only replicas${big}` });
+  }
+
+  // ---- controls ----
+  $('pause').onclick = () => {
+    paused = !paused;
+    $('pause').textContent = paused ? '▶ resume' : '❚❚ pause';
+    $('dot').className = 'dot ' + (paused ? 'paused' : 'live');
+    if (!paused) { prev = null; restart(); }   // a new baseline, so no rate runs across the pause
+  };
+  // A page nobody sees does not poll; it polls once when it is shown again.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !paused) restart(); });
+  $('every').onchange = restart;
+  $('win').onchange = () => safe('the charts', draw);
+  restart();
+})();
+</script>
+</body></html>

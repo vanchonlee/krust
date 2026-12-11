@@ -1,0 +1,33 @@
+{
+  "title": "Kafka explorer",
+  "description": "Brokers, topics, partitions, consumer groups and their lag of one Kafka cluster, and the last messages of a partition you open.",
+  "requires": {
+    "krust": 1,
+    "connectors": {
+      "kafka": 1
+    }
+  },
+  "params": {
+    "connection": {
+      "type": "connection",
+      "connector": "kafka",
+      "label": "Kafka"
+    },
+    "every": {
+      "type": "number",
+      "label": "Seconds between refreshes (10, 30 or 60)",
+      "default": 30
+    }
+  },
+  "reads": {
+    "krust_plugin__kafka__read": [
+      "op cluster: the cluster id, the controller, and each broker's id, host, port and rack",
+      "op topics: topic names, partition counts, replication factors, whether a topic is internal; with your prefix",
+      "op topic: for the open topic, each partition's leader, replicas, in-sync replicas, first and next offset, and the topic's own settings",
+      "op groups: consumer group names, states and protocol types; with your prefix",
+      "op group: for the open group, its state, members (client id, host, partitions) and each partition's committed offset, next offset and lag",
+      "op messages: only when you press Read, one partition you opened: up to 100 messages with offsets, times, keys, values and headers (topic content, can be personal data)"
+    ]
+  },
+  "maintainer": "krust"
+}

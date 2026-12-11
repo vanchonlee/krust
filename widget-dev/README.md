@@ -4,15 +4,17 @@ What you need to build a widget for the [library](../widgets/), test it, and sen
 
 ## The lab
 
-[`lab/widget-stacks-lab.yaml`](lab/widget-stacks-lab.yaml) runs Postgres, Redis, MongoDB, Kafka and
-OpenSearch with sample data in a namespace `widget-lab`, on any test cluster (kind, k3d, Docker
-Desktop). Build against it, never against a real system.
+[`lab/widget-stacks-lab.yaml`](lab/widget-stacks-lab.yaml) runs Postgres, Redis, MongoDB, Kafka,
+OpenSearch, MySQL, ClickHouse and RabbitMQ with sample data in a namespace `widget-lab`, on any test
+cluster (kind, k3d, Docker Desktop). Build against it, never against a real system.
 
 ```bash
 kubectl create namespace widget-lab
 kubectl create secret generic widget-lab-credentials -n widget-lab \
   --from-literal=postgres-password=<choose> --from-literal=redis-password=<choose> \
-  --from-literal=mongodb-password=<choose> --from-literal=opensearch-password=<choose>
+  --from-literal=mongodb-password=<choose> --from-literal=opensearch-password=<choose> \
+  --from-literal=mysql-password=<choose> --from-literal=clickhouse-password=<choose> \
+  --from-literal=rabbitmq-password=<choose>
 kubectl apply -f widget-dev/lab/widget-stacks-lab.yaml
 ```
 
@@ -26,9 +28,13 @@ names, which are the defaults of the library's widgets:
 | `krust-lab-mongo-widget-lab` | mongodb | `mongodb://mongodb.widget-lab.svc:27017/shop?authSource=admin` | `krust`, `mongodb-password` |
 | `krust-lab-redis-open` | redis | `redis://redis-open.widget-lab.svc:6379/0` | none |
 | `krust-lab-opensearch-widget-lab` | opensearch-operations | `https://opensearch.widget-lab.svc:9200`, TLS verification skipped (the lab's certificate is self-signed) | `admin`, `opensearch-password` |
+| `krust-lab-mysql-widget-lab` | mysql | `mysql://mysql.widget-lab.svc:3306/shop`, TLS verification skipped (the server's certificate is self-signed) | `krust`, `mysql-password` |
+| `krust-lab-kafka-widget-lab` | kafka | `kafka://kafka.widget-lab.svc:9092?tls=disabled` | none |
+| `krust-lab-clickhouse-widget-lab` | clickhouse | `http://clickhouse.widget-lab.svc:8123/shop` | `krust`, `clickhouse-password` |
 
 The lab has no Prometheus. For a widget that reads Prometheus, use a test cluster with
-kube-prometheus-stack or the `prometheus` Helm chart.
+kube-prometheus-stack or the `prometheus` Helm chart. The lab's RabbitMQ gives its numbers on port
+15692 of its pod for that Prometheus to scrape: the lab file says how.
 
 ## A widget's files
 
@@ -46,7 +52,8 @@ kube-prometheus-stack or the `prometheus` Helm chart.
 
 - **`widget.json`**: what the widget needs and reads ([schema](widget.schema.json)):
   - `requires`: the `window.krust` API version (1), each connector with its contract
-    (`redis`, `postgres`, `mongodb`: 1), and each plugin whose connection the page reads through,
+    (`redis`, `postgres`, `mongodb`, `mysql`, `kafka`, `clickhouse`: 1), and each plugin whose
+    connection the page reads through,
     with the lowest plugin version it works with (`opensearch-operations`: `1.2.1`).
   - `params`: each value of `CONFIG` that belongs to a cluster. Types: `connection` (with
     `connector` or `plugin`, no default), `namespace`, `prometheus` (`null` for the cluster's Prometheus in
@@ -103,7 +110,20 @@ These cost real time to find. The checks catch some; the rest are for you.
   the server chose: leave them out, or quote them short and in a plain character set (see `quoted`
   in redis-explorer).
 - **uPlot keeps its data in `_data` on the chart.** Do not store your own under that name.
-- **Lay out for any size.** A tile can be small or fill the page. Use flex or grid with
-  `min-height: 0`, let charts take the height they get, give one area `overflow: auto`, and try the
-  widget in a small tile: parts must not overlap.
+- **Lay out for any size.** A tile can be small or fill the page. Fit when there is room and scroll
+  when there is not: give each part the least room it needs (`flex: 1 0 <size>`, rows of
+  `minmax(<size>, 1fr)`), let the body scroll, and keep one area with `overflow: auto` for a long
+  table. Lay a uPlot chart over its area (`position: absolute` in a `position: relative` box), or the
+  drawn chart holds the area open when the tile shrinks. Try a small tile (380 by 180), a middle
+  size (700 by 600) and a full page: no part may overlap another or be cut off with no way to scroll.
+- **`krust.call` gives you the tool's answer itself**: `answer.rows`, not `answer.data.rows`. A
+  failure is thrown as `{ code, message }`.
+- **A page's own timer must outlive its own mistakes.** With `setTimeout`, set the next poll in a
+  `finally`: an exception while drawing must not end the refresh. Do not poll while
+  `document.hidden`, and after a gap take a new first sample instead of a rate across the gap.
+  `krust.subscribe` and `krust.prometheus.query` do the hidden part themselves.
+- **In Prometheus, a target that stops answering loses its series at once; `up` stays.** To count
+  what is down, find the targets with a look back (`last_over_time(some_info[1h])`), not with the
+  series as they are now. A target scraped by two jobs gives every series twice: take one per
+  `instance` (`max by (…, instance)`) before adding up.
 - **Refresh in seconds to minutes**, and let the user pause.

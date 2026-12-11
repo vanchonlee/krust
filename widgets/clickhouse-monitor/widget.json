@@ -1,0 +1,24 @@
+{
+  "title": "ClickHouse monitor",
+  "description": "Queries, inserts, failures, memory, merges, parts per partition, replica delay and the largest tables of one ClickHouse server, over the last 5 to 30 minutes.",
+  "requires": { "krust": 1, "connectors": { "clickhouse": 1 } },
+  "params": {
+    "connection": { "type": "connection", "connector": "clickhouse", "label": "ClickHouse connection" },
+    "every": { "type": "number", "label": "Seconds between polls (2, 5, 10 or 30)", "default": 5 },
+    "window": { "type": "number", "label": "Seconds of chart history (300, 900 or 1800)", "default": 900 },
+    "maxTables": { "type": "number", "label": "Largest tables listed at most", "default": 30 }
+  },
+  "reads": {
+    "krust_plugin__clickhouse__query": [
+      "SELECT statements only; the connector sends every statement read-only",
+      "version(), once",
+      "system.merge_tree_settings: parts_to_delay_insert and parts_to_throw_insert, once",
+      "system.events (counters): Query, SelectQuery, InsertQuery, FailedQuery, InsertedRows, InsertedBytes, SelectedRows, MergedRows, DelayedInserts, RejectedInserts",
+      "system.metrics: Query, TCPConnection, HTTPConnection, Merge, PartMutation, ReplicatedChecks, MemoryTracking, ReadonlyReplica, DelayedInserts",
+      "system.asynchronous_metrics: Uptime, MaxPartCountForPartition, ReplicasMaxAbsoluteDelay, ReplicasMaxQueueSize",
+      "system.parts (active parts: database, table, parts, rows, bytes on disk; system databases left out), every 6th poll",
+      "system.processes (a count and the longest elapsed time, no query text, no user), every 6th poll"
+    ]
+  },
+  "maintainer": "krust"
+}

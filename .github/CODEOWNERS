@@ -15,3 +15,7 @@
 /widgets/opensearch-monitor/ @vanchonlee
 /widgets/k8s-overview/      @vanchonlee
 /widgets/cluster-resources/ @vanchonlee
+/widgets/mysql-monitor/     @vanchonlee
+/widgets/kafka-explorer/    @vanchonlee
+/widgets/clickhouse-monitor/ @vanchonlee
+/widgets/rabbitmq-monitor/  @vanchonlee
