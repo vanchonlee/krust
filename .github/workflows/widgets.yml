@@ -146,20 +146,22 @@ jobs:
         run: |
           set -euo pipefail
           # Read from the bucket, not through the CDN, which may still serve the index before.
-          if aws s3api head-object --bucket "$BUCKET" --key v1/index.json >/dev/null 2>head.err; then
+          # A listing, not a HEAD: a refused HEAD has no body, so R2's reason would not show
+          # (a key that is not 32 characters long is only "400 Bad Request").
+          if ! found=$(aws s3api list-objects-v2 --bucket "$BUCKET" --prefix v1/index.json \
+              --query 'Contents[?Key==`v1/index.json`].Key' --output text 2>list.err); then
+            echo "::error::Could not read the bucket: $(tail -n 1 list.err)"
+            exit 1
+          fi
+          if [ "$found" = v1/index.json ]; then
             aws s3 cp "s3://$BUCKET/v1/index.json" previous.json --only-show-errors
             echo "args=--previous previous.json" >> "$GITHUB_OUTPUT"
-          elif grep -q '(404)' head.err; then
+          elif [ "$FIRST" = true ]; then
             # No index is a first publish only when the maintainer said so: an index that went
             # missing must not restart the sequence, which Krust would refuse as older.
-            if [ "$FIRST" = true ]; then
-              echo "args=--first" >> "$GITHUB_OUTPUT"
-            else
-              echo "::error::The bucket has no v1/index.json. For the first publish, set the variable WIDGETS_FIRST_PUBLISH to true"
-              exit 1
-            fi
+            echo "args=--first" >> "$GITHUB_OUTPUT"
           else
-            cat head.err >&2
+            echo "::error::The bucket has no v1/index.json. For the first publish, set the variable WIDGETS_FIRST_PUBLISH to true"
             exit 1
           fi
       - name: Pack and sign
