@@ -61,6 +61,38 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           node widget-dev/tag-releases.mjs --push
 
+  cards:
+    # The card pictures of the Store, made from each widget's screenshot with ImageMagick. A
+    # screenshot is a contributor's file and ImageMagick has had holes, so this job has no secret
+    # and no environment: publish takes its pictures as files and never starts ImageMagick.
+    if: github.event_name == 'push'
+    needs: tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: ImageMagick
+        run: |
+          if ! command -v magick >/dev/null && ! command -v convert >/dev/null; then
+            sudo apt-get update -q
+            sudo apt-get install -y -q --no-install-recommends imagemagick
+          fi
+      - name: Make the card pictures
+        run: node widget-dev/pack.mjs --make-cards cards
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cards
+          path: cards
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
     # After the tags: pack the library and put it online at https://widgets.krust.io/, where
     # Krust's Widget Store fetches it. See widget-dev/pack.mjs for what is written.
@@ -73,7 +105,7 @@ jobs:
     #   - Variables: R2_ENDPOINT (https://<account id>.r2.cloudflarestorage.com), R2_BUCKET,
     #     and WIDGETS_FIRST_PUBLISH=true until the first index is online. Remove it after.
     if: github.event_name == 'push'
-    needs: tag
+    needs: cards
     runs-on: ubuntu-latest
     environment: publish
     # One publish at a time: each index's sequence is one higher than the one online.
@@ -99,12 +131,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: ImageMagick, for the card pictures
-        run: |
-          if ! command -v magick >/dev/null && ! command -v convert >/dev/null; then
-            sudo apt-get update -q
-            sudo apt-get install -y -q --no-install-recommends imagemagick
-          fi
+      # The pictures the cards job made, named by their screenshot's digest. One that is missing,
+      # because main moved since, makes that card show its screenshot.
+      - uses: actions/download-artifact@v4
+        with:
+          name: cards
+          path: cards
       - name: The index now online
         id: previous
         env:
@@ -140,7 +172,7 @@ jobs:
             echo "::error::The publish environment has no WIDGETS_SIGNING_KEY"
             exit 1
           fi
-          node widget-dev/pack.mjs --out dist $PACK_ARGS
+          node widget-dev/pack.mjs --out dist --cards cards $PACK_ARGS
           test -s dist/v1/index.json
       - name: Upload
         env:

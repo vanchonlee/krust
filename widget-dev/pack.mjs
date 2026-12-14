@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Packs the library for https://widgets.krust.io/: one signed index, and every file named by its
 // SHA-256. Krust fetches the index when its Widget Store opens, and a version's files on install.
-// CI's publish job runs this on main after the tag job, then uploads the folder.
+// CI runs this on main after the tag job, then uploads the folder.
 //
-//   node widget-dev/pack.mjs --out dist --first                  the first index ever published
-//   node widget-dev/pack.mjs --out dist --previous index.json    every one after it
-//   node widget-dev/pack.mjs --out dist --first --no-cards       without ImageMagick: no card pictures
-//   node widget-dev/pack.mjs --public-key                        the public key, as Krust's source holds it
+//   node widget-dev/pack.mjs --make-cards cards                               the card pictures, with ImageMagick
+//   node widget-dev/pack.mjs --out dist --first --cards cards                 the first index ever published
+//   node widget-dev/pack.mjs --out dist --previous index.json --cards cards   every one after it
+//   node widget-dev/pack.mjs --out dist --first --no-cards                    without card pictures
+//   node widget-dev/pack.mjs --public-key                                     the public key, as Krust's source holds it
 //
 // It writes:
 //   <out>/v1/index.json       {key, payload, signature}: the payload's JSON bytes in base64, and
@@ -15,7 +16,8 @@
 //
 // Everything is read from git, never from the working tree: each version's files from its tag
 // <name>/v<version>, and what changes without a version (README.md, screenshot.png, release.json,
-// krust-widgets.json) from HEAD.
+// krust-widgets.json) from HEAD. A tag counts only if its commit is in HEAD's history, and the
+// newest version's tag only if it holds the files HEAD holds: what is signed was on main.
 //
 // The private key is the PEM in WIDGETS_SIGNING_KEY (`openssl genpkey -algorithm ed25519`), and
 // --key-name is the name Krust knows its public key by (krust-widgets-1). Without the variable
@@ -23,10 +25,16 @@
 //
 // --previous is the index now online. Its sequence is the last one Krust accepted, and Krust
 // refuses an index with a lower one, so a wrong file here stops every user's updates: download it,
-// never guess it. When nothing changed since, the same index is written again, byte for byte.
+// never guess it. Before anything is signed its signature is checked, with the key in use or,
+// after a new key, with the old public key in --previous-public-key <pem>. When nothing changed
+// since, the same index is written again, byte for byte.
+//
+// --make-cards reads pictures a contributor sent, with a program that has had holes: it runs
+// apart, where the signing key is not, and refuses to run where it is. Packing takes its pictures
+// as files (--cards) and never starts ImageMagick.
 import { execFileSync } from 'node:child_process';
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync, lstatSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ROOT, NAME, DOCS } from './lib.mjs';
 
@@ -40,6 +48,10 @@ const MAX_PAYLOAD_BYTES = 1024 * 1024;
 const CARD_WIDTH = 640;
 const MAX_CARD_BYTES = 100 * 1024;
 
+// The key leaves the environment before any program is started, so none inherits it.
+const pem = process.env.WIDGETS_SIGNING_KEY;
+delete process.env.WIDGETS_SIGNING_KEY;
+
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
 const option = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
@@ -49,30 +61,6 @@ const warn = (message) => console.error(`warning: ${message}`);
 const git = (...a) => execFileSync('git', a, { cwd: ROOT, maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
 const gitOr = (fallback, ...a) => { try { return git(...a); } catch { return fallback; } };
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
-
-// MARK: The key
-
-const keyName = option('--key-name') ?? 'krust-widgets-1';
-const pem = process.env.WIDGETS_SIGNING_KEY;
-let privateKey = null;
-if (pem) {
-  try { privateKey = createPrivateKey(pem); } catch (e) { fail(`WIDGETS_SIGNING_KEY is not a private key in PEM: ${e.message}`); }
-  if (privateKey.asymmetricKeyType !== 'ed25519') fail('WIDGETS_SIGNING_KEY is not an Ed25519 key');
-}
-const publicKey = privateKey && createPublicKey(privateKey);
-
-if (flag('--public-key')) {
-  if (!publicKey) fail('Set WIDGETS_SIGNING_KEY to the private key');
-  const raw = Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url');
-  console.log(`("${keyName}", [${[...raw].join(', ')}]),`);
-  process.exit(0);
-}
-
-const out = option('--out');
-const previousFile = option('--previous');
-if (!out || flag('--first') === !!previousFile) {
-  fail('Usage: node widget-dev/pack.mjs --out <folder> (--first | --previous <index.json>) [--no-cards] [--key-name <name>]');
-}
 
 // MARK: Reading git
 
@@ -95,6 +83,78 @@ const jsonAt = (ref, path) => {
   if (bytes == null) return null;
   try { return JSON.parse(bytes.toString()); } catch (e) { fail(`${path} at ${ref} is not JSON: ${e.message}`); }
 };
+const inHistory = (commit) => gitOr(null, 'merge-base', '--is-ancestor', commit, HEAD) != null;
+// A version's files as "path blob" lines: the same files, the same text.
+const versionFiles = (files) =>
+  [...files].filter(([path]) => !DOCS.has(path)).map(([path, entry]) => `${path} ${entry.id}`).sort().join('\n');
+const widgetNames = () =>
+  [...new Set([...(tree(HEAD, 'widgets') ?? new Map()).keys()].filter((path) => path.includes('/')).map((path) => path.split('/')[0]))].sort();
+
+// MARK: Card pictures
+
+const cardFile = (folder, screenshotDigest) => join(folder, `${screenshotDigest}.jpg`);
+
+if (flag('--make-cards')) {
+  // Each widget's screenshot on HEAD as a card: JPEG, 640 px wide at most, 100 KB at most, named
+  // by the screenshot's digest.
+  if (pem) fail('--make-cards reads pictures a contributor sent: run it where WIDGETS_SIGNING_KEY is not set');
+  const folder = option('--make-cards');
+  if (!folder || folder.startsWith('--')) fail('Usage: node widget-dev/pack.mjs --make-cards <folder>');
+  let magick = null;
+  for (const candidate of ['magick', 'convert']) {
+    try { execFileSync(candidate, ['-version'], { stdio: 'ignore' }); magick = candidate; break; } catch { /* the next one */ }
+  }
+  if (!magick) fail('ImageMagick (magick or convert) makes the card pictures and is not installed');
+  mkdirSync(resolve(folder), { recursive: true });
+  let made = 0;
+  for (const name of widgetNames()) {
+    const entry = tree(HEAD, `widgets/${name}`).get('screenshot.png');
+    if (!entry || entry.type !== 'blob' || entry.mode === '120000') continue;
+    const screenshot = blob(entry.id);
+    let card = null;
+    for (const quality of [82, 72, 62, 50, 38]) {
+      let bytes;
+      try {
+        bytes = execFileSync(magick, [
+          'png:-', '-resize', `${CARD_WIDTH}x>`, '-background', 'white', '-alpha', 'remove', '-alpha', 'off',
+          '-strip', '-interlace', 'none', '-sampling-factor', '4:2:0', '-quality', String(quality), 'jpg:-',
+        ], { input: screenshot, maxBuffer: 64 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
+      } catch (e) {
+        fail(`${name}: ImageMagick could not read screenshot.png: ${String(e.stderr || e.message).trim()}`);
+      }
+      if (bytes.length <= MAX_CARD_BYTES) { card = bytes; break; }
+    }
+    if (!card) fail(`${name}: its card picture stays over 100 KB`);
+    writeFileSync(cardFile(resolve(folder), sha256(screenshot)), card);
+    made++;
+  }
+  console.log(`${made} card pictures in ${resolve(folder)}`);
+  process.exit(0);
+}
+
+// MARK: The key
+
+const keyName = option('--key-name') ?? 'krust-widgets-1';
+let privateKey = null;
+if (pem) {
+  try { privateKey = createPrivateKey(pem); } catch (e) { fail(`WIDGETS_SIGNING_KEY is not a private key in PEM: ${e.message}`); }
+  if (privateKey.asymmetricKeyType !== 'ed25519') fail('WIDGETS_SIGNING_KEY is not an Ed25519 key');
+}
+const publicKey = privateKey && createPublicKey(privateKey);
+
+if (flag('--public-key')) {
+  if (!publicKey) fail('Set WIDGETS_SIGNING_KEY to the private key');
+  const raw = Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url');
+  console.log(`("${keyName}", [${[...raw].join(', ')}]),`);
+  process.exit(0);
+}
+
+const out = option('--out');
+const previousFile = option('--previous');
+const cards = option('--cards');
+if (!out || flag('--first') === !!previousFile || flag('--no-cards') === !!cards) {
+  fail('Usage: node widget-dev/pack.mjs --out <folder> (--first | --previous <index.json>) (--cards <folder> | --no-cards) [--key-name <name>] [--previous-public-key <pem>]');
+}
 
 // A path Krust writes inside the widget's folder: plain names, nothing that leaves it.
 const isFilePath = (path) =>
@@ -110,31 +170,16 @@ function file(bytes) {
   return { sha256: digest, size: bytes.length };
 }
 
-// MARK: Card pictures
-
-const noCards = flag('--no-cards');
-let magick = null;
-if (!noCards) {
-  for (const candidate of [['magick'], ['convert']]) {
-    try { execFileSync(candidate[0], ['-version'], { stdio: 'ignore' }); magick = candidate; break; } catch { /* the next one */ }
-  }
-  if (!magick) fail('ImageMagick (magick or convert) makes the card pictures and is not installed. --no-cards packs without them');
-}
-// The screenshot for a card: JPEG, 640 px wide at most, 100 KB at most.
-function card(name, screenshot) {
-  for (const quality of [82, 72, 62, 50, 38]) {
-    let bytes;
-    try {
-      bytes = execFileSync(magick[0], [
-        'png:-', '-resize', `${CARD_WIDTH}x>`, '-background', 'white', '-alpha', 'remove', '-alpha', 'off',
-        '-strip', '-interlace', 'none', '-sampling-factor', '4:2:0', '-quality', String(quality), 'jpg:-',
-      ], { input: screenshot, maxBuffer: 64 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
-    } catch (e) {
-      fail(`${name}: ImageMagick could not read screenshot.png: ${String(e.stderr || e.message).trim()}`);
-    }
-    if (bytes.length <= MAX_CARD_BYTES) return file(bytes);
-  }
-  fail(`${name}: its card picture stays over 100 KB`);
+// The card --make-cards made of this screenshot, or null: Krust then shows the screenshot. The
+// picture comes from where the key is not, so it is taken only as a JPEG of a card's size.
+function card(name, screenshotDigest) {
+  const path = cardFile(resolve(cards), screenshotDigest);
+  if (!existsSync(path)) { warn(`${name}: no card picture for its screenshot, so its card shows the screenshot`); return null; }
+  if (!lstatSync(path).isFile()) fail(`${name}: its card picture is not a plain file`);
+  const bytes = readFileSync(path);
+  const isJpeg = bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  if (!isJpeg || bytes.length > MAX_CARD_BYTES) fail(`${name}: its card picture is not a JPEG of at most 100 KB`);
+  return file(bytes);
 }
 
 // MARK: The payload
@@ -142,11 +187,10 @@ function card(name, screenshot) {
 const library = jsonAt(HEAD, 'krust-widgets.json');
 if (!library || typeof library.name !== 'string' || !library.name) fail('krust-widgets.json at HEAD has no name');
 
-const names = [...new Set([...(tree(HEAD, 'widgets') ?? new Map()).keys()].filter((path) => path.includes('/')).map((path) => path.split('/')[0]))].sort();
 const widgets = {};
 let versionCount = 0;
 
-for (const name of names) {
+for (const name of widgetNames()) {
   const at = `widgets/${name}`;
   if (!NAME.test(name)) fail(`${at}: not a widget's name`);
   const head = tree(HEAD, at);
@@ -166,12 +210,18 @@ for (const name of names) {
     const number = listed.version;
     if (!Number.isInteger(number) || number < 1 || number > release.version) fail(`${at}/release.json: version ${number} is not one of its versions`);
     const tag = `refs/tags/${name}/v${number}`;
-    const tagged = gitOr(null, 'rev-parse', '-q', '--verify', `${tag}^{commit}`) && tree(tag, at);
+    const commit = gitOr(null, 'rev-parse', '-q', '--verify', `${tag}^{commit}`)?.toString().trim();
+    const tagged = commit && tree(tag, at);
     if (!tagged) {
       // The newest version is what Krust offers: without its tag there is nothing to publish.
       if (number === release.version) fail(`${name}: version ${number} has no tag ${name}/v${number}. The tag job makes it after a merge to main`);
       warn(`${name}: version ${number} has no tag, so it is left out`);
       continue;
+    }
+    // A tag can be pushed without a pull request. Only what was merged is signed.
+    if (!inHistory(commit)) fail(`${name}: the tag ${name}/v${number} is not a commit of this branch's history`);
+    if (number === release.version && versionFiles(tagged) !== versionFiles(head)) {
+      fail(`${name}: the tag ${name}/v${number} holds other files than HEAD: a released version changed without a new version`);
     }
     const files = {};
     let bytes = 0;
@@ -201,12 +251,13 @@ for (const name of names) {
     versionCount++;
   }
 
+  const picture = cards ? card(name, docs['screenshot.png'].sha256) : null;
   widgets[name] = {
     id: release.id,
     owners: release.owners ?? [],
     variantOf: release.variantOf ?? null,
     docs,
-    ...(noCards ? {} : { card: card(name, packed.get(docs['screenshot.png'].sha256)) }),
+    ...(picture ? { card: picture } : {}),
     versions,
   };
 }
@@ -224,14 +275,22 @@ if (previousFile) {
   try { envelope = JSON.parse(readFileSync(previousFile, 'utf8')); } catch (e) { fail(`${previousFile} is not an index: ${e.message}`); }
   if (typeof envelope.payload !== 'string' || typeof envelope.signature !== 'string') fail(`${previousFile} is not a signed index`);
   const bytes = Buffer.from(envelope.payload, 'base64');
-  // An index signed with the key in use is checked, so that a file from anywhere else cannot set the sequence.
-  if (publicKey && envelope.key === keyName && !verify(null, bytes, publicKey, Buffer.from(envelope.signature, 'base64'))) {
-    fail(`${previousFile} is not signed with ${keyName}`);
+  if (privateKey) {
+    // The next sequence is signed, so the one it follows has to be one this library signed: a
+    // file from anywhere else could set a sequence no later index can pass, or one Krust refuses.
+    let checker = envelope.key === keyName ? publicKey : null;
+    const oldKeyFile = option('--previous-public-key');
+    if (!checker && oldKeyFile) {
+      try { checker = createPublicKey(readFileSync(oldKeyFile)); } catch (e) { fail(`${oldKeyFile} is not a public key in PEM: ${e.message}`); }
+      if (checker.asymmetricKeyType !== 'ed25519') fail(`${oldKeyFile} is not an Ed25519 key`);
+    }
+    if (!checker) fail(`${previousFile} is signed as ${envelope.key}, not ${keyName}. After a new key, give the old public key with --previous-public-key`);
+    if (!verify(null, bytes, checker, Buffer.from(envelope.signature, 'base64'))) fail(`The signature of ${previousFile} does not verify`);
   }
-  const last = JSON.parse(bytes.toString());
-  if (last.schema !== SCHEMA || !Number.isInteger(last.sequence) || last.library !== library.name) {
-    fail(`${previousFile} is not an index of ${library.name} in schema ${SCHEMA}`);
-  }
+  let last;
+  try { last = JSON.parse(bytes.toString()); } catch (e) { fail(`${previousFile}: its payload is not JSON: ${e.message}`); }
+  if (last?.schema !== SCHEMA || last.library !== library.name) fail(`${previousFile} is not an index of ${library.name} in schema ${SCHEMA}`);
+  if (!Number.isSafeInteger(last.sequence) || last.sequence < 1 || !Number.isSafeInteger(last.sequence + 1)) fail(`${previousFile}: its sequence is not a number an index can follow`);
   const { schema: _schema, sequence: lastSequence, published: lastPublished, ...lastContent } = last;
   if (JSON.stringify(lastContent) === JSON.stringify(content)) {
     // Nothing changed: the same index again, not a new number for the same widgets.
